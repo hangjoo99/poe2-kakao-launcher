@@ -71,7 +71,7 @@ const mocks = vi.hoisted(() => {
       vi.fn(function () {
         return window
       }),
-      { getAllWindows: vi.fn() }
+      { getAllWindows: vi.fn(), getFocusedWindow: vi.fn<() => unknown>(() => window) }
     ),
     WebContentsView: vi.fn(function () {
       return view
@@ -133,6 +133,10 @@ function action(name: string, value?: unknown): void {
   mocks.ipcHandlers.get('launcher:action')!({}, name, value)
 }
 
+function gamepad(name: string): void {
+  mocks.ipcHandlers.get('launcher:gamepad')!({}, name)
+}
+
 function lastState(): LauncherState {
   const calls = mocks.window.webContents.send.mock.calls
   return calls[calls.length - 1][1] as LauncherState
@@ -144,6 +148,7 @@ beforeEach(() => {
   mocks.window.isDestroyed.mockReturnValue(false)
   mocks.content.isDestroyed.mockReturnValue(false)
   mocks.content.canGoBack.mockReturnValue(false)
+  mocks.BrowserWindow.getFocusedWindow.mockReturnValue(mocks.window)
 })
 
 describe('initializeApp', () => {
@@ -325,12 +330,12 @@ describe('createWindow', () => {
 
     listener(true)
     expect(mocks.content.loadURL).toHaveBeenLastCalledWith('about:blank')
-    expect(lastState().resting).toBe(true)
+    expect(lastState()).toMatchObject({ resting: true, gameRunning: true })
     expect(mocks.view.setVisible).toHaveBeenLastCalledWith(false)
 
     listener(false)
     expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
-    expect(lastState().resting).toBe(false)
+    expect(lastState()).toMatchObject({ resting: false, gameRunning: false })
     expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
     await Promise.resolve()
     expect(mocks.content.clearHistory).toHaveBeenCalledOnce()
@@ -339,11 +344,39 @@ describe('createWindow', () => {
     action('togglePanel')
     action('home')
     expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
-    expect(lastState()).toMatchObject({ resting: false, panelOpen: false })
+    expect(lastState()).toMatchObject({ resting: false, panelOpen: false, gameRunning: true })
     expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
     const loads = mocks.content.loadURL.mock.calls.length
     listener(false)
     expect(mocks.content.loadURL.mock.calls.length).toBe(loads)
+  })
+
+  it('runs gamepad navigation only while a launcher window is focused and no game runs', () => {
+    gamepad('home')
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+    gamepad('reload')
+    expect(mocks.content.reload).toHaveBeenCalledOnce()
+    gamepad('focusToolbar')
+    expect(mocks.window.webContents.focus).toHaveBeenCalledOnce()
+    gamepad('togglePanel')
+    expect(lastState().panelOpen).toBe(false)
+
+    mocks.BrowserWindow.getFocusedWindow.mockReturnValue(null)
+    gamepad('reload')
+    expect(mocks.content.reload).toHaveBeenCalledOnce()
+
+    mocks.BrowserWindow.getFocusedWindow.mockReturnValue(mocks.window)
+    const [listener] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
+    listener(true)
+    action('home')
+    const loads = mocks.content.loadURL.mock.calls.length
+    gamepad('home')
+    gamepad('back')
+    expect(mocks.content.loadURL.mock.calls.length).toBe(loads)
+
+    listener(false)
+    gamepad('reload')
+    expect(mocks.content.reload).toHaveBeenCalledTimes(2)
   })
 
   it('handles navigation shortcuts from the page', () => {

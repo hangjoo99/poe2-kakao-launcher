@@ -28,6 +28,7 @@ export interface LauncherState {
   updateAvailable: boolean
   popupOpen: boolean
   resting: boolean
+  gameRunning: boolean
 }
 
 export type ToolbarAction =
@@ -51,6 +52,8 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
+
+const GAMEPAD_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'reload', 'focusToolbar']
 
 export interface WindowOptions {
   updater?: UpdaterHandlers
@@ -80,7 +83,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     updateReady: options.updateReady ?? false,
     updateAvailable: options.updater !== undefined,
     popupOpen: false,
-    resting: false
+    resting: false,
+    gameRunning: false
   }
   let retryUrl: string | null = null
   // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
@@ -231,6 +235,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   mainWindow.webContents.ipc.handle('launcher:get-state', () => {
     return state
   })
+  // 게임패드는 게임과 같이 쓰므로, 게임이 돌거나 런처 창이 앞에 없을 때 누른 버튼은 무시한다.
+  mainWindow.webContents.ipc.handle('launcher:gamepad', (_event, action: unknown) => {
+    if (state.gameRunning || BrowserWindow.getFocusedWindow() === null) return
+    if (GAMEPAD_ACTIONS.includes(action as ToolbarAction)) runAction(action as ToolbarAction)
+  })
 
   const onInput = (event: Electron.Event, input: Electron.Input): void => {
     if (isZoomShortcut(input)) {
@@ -293,6 +302,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 
   // 게임이 실행되는 동안 공식 사이트를 비워 런처가 CPU·메모리를 쓰지 않게 하고, 게임이 끝나면 다시 연다.
   const stopWatchingGame = onGameRunningChange((running) => {
+    state.gameRunning = running
     if (running) {
       state.resting = true
       state.panelOpen = false

@@ -1,4 +1,5 @@
 import type { LauncherState } from '../../preload/index.d'
+import { watchGamepads, type GamepadCommand } from './gamepad'
 
 function byId<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -37,7 +38,27 @@ function moveFocus(step: number): void {
   buttons[next].focus()
 }
 
+function onGamepad(command: GamepadCommand): void {
+  if (command === 'previous' || command === 'next') {
+    // 사이트를 보고 있을 때 십자키를 누르면 먼저 툴바로 옮긴다.
+    if (document.hasFocus()) moveFocus(command === 'next' ? 1 : -1)
+    else void window.launcher.gamepad('focusToolbar')
+  } else if (command === 'activate') {
+    if (document.hasFocus() && document.activeElement instanceof HTMLButtonElement) {
+      document.activeElement.click()
+    }
+  } else {
+    void window.launcher.gamepad(command)
+  }
+}
+
 function init(): void {
+  // 게임패드는 게임과 같이 쓰므로 게임이 도는 동안에는 읽지 않는다.
+  const setGamepadActive = watchGamepads(onGamepad)
+  const apply = (state: LauncherState): void => {
+    render(state)
+    setGamepadActive(!state.gameRunning)
+  }
   document.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest('button')
     if (!target) return
@@ -48,7 +69,7 @@ function init(): void {
     }
   })
 
-  // 게임패드 방향키를 Steam Input에서 화살표 키로 쓰면 버튼 사이를 이동할 수 있다.
+  // 키보드 방향키로도 버튼 사이를 이동할 수 있다.
   document.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       event.preventDefault()
@@ -65,8 +86,8 @@ function init(): void {
     if (!(document.activeElement instanceof HTMLButtonElement)) moveFocus(1)
   })
 
-  window.launcher.onState((state) => render(state))
-  void window.launcher.getState().then(render)
+  window.launcher.onState(apply)
+  void window.launcher.getState().then(apply)
 }
 
 init()

@@ -8,10 +8,12 @@ export interface LauncherState {
   updateAvailable: boolean
   popupOpen: boolean
   resting: boolean
+  gameRunning: boolean
 }
 
 export interface LauncherAPI {
   action: (name: string, value?: unknown) => Promise<void>
+  gamepad: (name: string) => Promise<void>
   getState: () => Promise<LauncherState>
   onState: (callback: (state: LauncherState) => void) => void
 }
