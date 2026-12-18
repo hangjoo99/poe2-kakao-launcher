@@ -1,0 +1,11 @@
+# fork 전용 테스트 빌드 설정. upstream PR에 넣지 않는다.
+# 기존 설치(C:\POE2Launcher, com.drsasimi.poe2launcher)와 겹치지 않도록 식별자와 경로를 모두 분리한다.
+extends: ./electron-builder.yml
+appId: com.hangjoo99.poe2launcher.test
+productName: poe2-kakao-launcher-test
+win:
+  executableName: poe2-kakao-launcher-test
+nsis:
+  include: build/installer-test.nsh
+  artifactName: ${name}-test-${version}-setup.${ext}
+publish: null

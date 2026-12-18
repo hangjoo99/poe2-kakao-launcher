@@ -14,6 +14,14 @@ export function getAutoUpdater(): AppUpdater {
 
 const log = require('electron-log')
 
+const isTestChannel = __BUILD_CHANNEL__ === 'test'
+
+// 테스트 빌드는 기존 설치의 설정·세션·로그·설치 경로 캐시를 건드리지 않도록 이름과 userData를 분리한다.
+if (isTestChannel) {
+  app.setName('poe2-kakao-launcher-test')
+  app.setPath('userData', join(app.getPath('appData'), 'poe2-kakao-launcher-test'))
+}
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -33,7 +41,8 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
-    getAutoUpdater().checkForUpdates()
+    // 테스트 빌드가 upstream 릴리스로 자동 업데이트되어 덮어써지지 않게 한다.
+    if (!isTestChannel) getAutoUpdater().checkForUpdates()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -74,7 +83,9 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.drsasimi.poe2launcher')
+  electronApp.setAppUserModelId(
+    isTestChannel ? 'com.hangjoo99.poe2launcher.test' : 'com.drsasimi.poe2launcher'
+  )
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -107,15 +118,17 @@ app.on('window-all-closed', () => {
 // In this file you can include the rest of your app"s specific main process
 // code. You can also put them in separate files and require them here.
 
-getAutoUpdater().on('checking-for-update', () => {
-  log.info('Checking-for-update')
-})
+if (!isTestChannel) {
+  getAutoUpdater().on('checking-for-update', () => {
+    log.info('Checking-for-update')
+  })
 
-getAutoUpdater().on('error', (error) => {
-  log.error('error', error)
-})
+  getAutoUpdater().on('error', (error) => {
+    log.error('error', error)
+  })
 
-getAutoUpdater().on('update-downloaded', () => {
-  log.info('Ready-for-update')
-  getAutoUpdater().quitAndInstall()
-})
+  getAutoUpdater().on('update-downloaded', () => {
+    log.info('Ready-for-update')
+    getAutoUpdater().quitAndInstall()
+  })
+}
