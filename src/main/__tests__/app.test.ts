@@ -322,25 +322,31 @@ describe('createWindow', () => {
 
   it('lets the toolbar, Back and Escape close frameless site popups', () => {
     const makePopup = (): {
-      events: Map<string, Handler>
-      inputs: Map<string, Handler>
+      emit: (event: string, ...args: unknown[]) => void
       popup: Record<string, unknown>
     } => {
       const events = new Map<string, Handler>()
-      const inputs = new Map<string, Handler>()
+      const listeners: Array<[string, Handler]> = []
       const popup = {
         on: vi.fn((event: string, handler: Handler) => events.set(event, handler)),
         isDestroyed: vi.fn(() => false),
         close: vi.fn(() => events.get('closed')?.()),
-        webContents: { on: vi.fn((event: string, handler: Handler) => inputs.set(event, handler)) }
+        webContents: {
+          on: vi.fn((event: string, handler: Handler) => listeners.push([event, handler])),
+          setWindowOpenHandler: vi.fn(),
+          getURL: vi.fn(() => 'https://pathofexile2.kakaogames.com/main')
+        }
       }
-      return { events, inputs, popup }
+      const emit = (event: string, ...args: unknown[]): void => {
+        for (const [name, handler] of listeners) if (name === event) handler(...args)
+      }
+      return { emit, popup }
     }
 
     const first = makePopup()
     const second = makePopup()
     mocks.contentEvents.emit('did-create-window', first.popup)
-    first.inputs.get('did-create-window')!(second.popup)
+    first.emit('did-create-window', second.popup)
     expect(lastState().popupOpen).toBe(true)
 
     action('back')
@@ -349,7 +355,7 @@ describe('createWindow', () => {
     expect(mocks.content.goBack).not.toHaveBeenCalled()
 
     const escape = { preventDefault: vi.fn() }
-    first.inputs.get('before-input-event')!(escape, { type: 'keyDown', key: 'Escape' })
+    first.emit('before-input-event', escape, { type: 'keyDown', key: 'Escape' })
     expect(escape.preventDefault).toHaveBeenCalledOnce()
     expect(first.popup.close).toHaveBeenCalledOnce()
     expect(lastState().popupOpen).toBe(false)
