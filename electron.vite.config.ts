@@ -1,17 +1,19 @@
 import { resolve } from 'path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 
 export default defineConfig(({ mode }) => ({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    build: { target: 'node24' },
     define: {
       // `electron-vite build --mode test` 로 만든 빌드만 test 채널이 된다.
       __BUILD_CHANNEL__: JSON.stringify(mode === 'test' ? 'test' : 'prod')
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
+      target: 'node24',
+      // Electron 45 may run popups in a sandboxed process, which cannot require npm packages.
+      externalizeDeps: { exclude: ['@electron-toolkit/preload'] },
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
@@ -22,5 +24,5 @@ export default defineConfig(({ mode }) => ({
       }
     }
   },
-  renderer: {}
+  renderer: { build: { target: 'chrome156' } }
 }))
