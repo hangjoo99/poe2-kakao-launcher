@@ -107,7 +107,8 @@ jobs:
         run: |
           mkdir -p proton
           gh release download --repo GloriousEggroll/proton-ge-custom --pattern 'GE-Proton*.tar.gz' --dir proton
-          tar -xzf proton/GE-Proton*.tar.gz -C proton
+          ARCHIVE="$(ls proton/GE-Proton*.tar.gz | head -n1)"
+          tar -xzf "$ARCHIVE" -C proton
           PROTON_DIR="$(find proton -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' | head -n1)"
           test -n "$PROTON_DIR"
           echo "PROTONPATH=$PWD/$PROTON_DIR" >> "$GITHUB_ENV"
