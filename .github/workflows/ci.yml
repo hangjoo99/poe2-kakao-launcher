@@ -73,7 +73,6 @@ jobs:
     timeout-minutes: 30
     env:
       WINEPREFIX: ${{ github.workspace }}/prefix
-      PROTONPATH: GE-Proton
       GAMEID: umu-default
       UMU_HTTP_TIMEOUT: '60'
     steps:
@@ -100,6 +99,18 @@ jobs:
           UMU_RUN="$(find umu -type f -name umu-run | head -n1)"
           test -n "$UMU_RUN"
           echo "UMU_RUN=$PWD/$UMU_RUN" >> "$GITHUB_ENV"
+
+      # umu가 익명으로 GE-Proton을 받으면 러너 공용 API 한도에 걸려 실패하므로 토큰으로 미리 받는다.
+      - name: Install GE-Proton
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p proton
+          gh release download --repo GloriousEggroll/proton-ge-custom --pattern 'GE-Proton*.tar.gz' --dir proton
+          tar -xzf proton/GE-Proton*.tar.gz -C proton
+          PROTON_DIR="$(find proton -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' | head -n1)"
+          test -n "$PROTON_DIR"
+          echo "PROTONPATH=$PWD/$PROTON_DIR" >> "$GITHUB_ENV"
 
       - name: Start virtual display
         run: |
