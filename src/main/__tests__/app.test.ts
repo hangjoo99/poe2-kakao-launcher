@@ -54,7 +54,8 @@ const mocks = vi.hoisted(() => {
     isDestroyed: vi.fn(() => false),
     close: vi.fn(),
     canGoBack: vi.fn(() => false),
-    goBack: vi.fn()
+    goBack: vi.fn(),
+    clearHistory: vi.fn()
   }
   const view = { webContents: content, setBounds: vi.fn(), setVisible: vi.fn() }
 
@@ -319,7 +320,7 @@ describe('createWindow', () => {
     expect(lastState().preferredClient).toBe('ask')
   })
 
-  it('rests the official site while the game runs and restores it when the game exits', () => {
+  it('rests the official site while the game runs and restores it when the game exits', async () => {
     const [listener] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
 
     listener(true)
@@ -331,11 +332,15 @@ describe('createWindow', () => {
     expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
     expect(lastState().resting).toBe(false)
     expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
+    await Promise.resolve()
+    expect(mocks.content.clearHistory).toHaveBeenCalledOnce()
 
     listener(true)
+    action('togglePanel')
     action('home')
     expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
-    expect(lastState().resting).toBe(false)
+    expect(lastState()).toMatchObject({ resting: false, panelOpen: false })
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
     const loads = mocks.content.loadURL.mock.calls.length
     listener(false)
     expect(mocks.content.loadURL.mock.calls.length).toBe(loads)

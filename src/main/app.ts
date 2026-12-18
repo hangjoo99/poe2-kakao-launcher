@@ -8,6 +8,7 @@ import { loadSettings, updateSettings, type PreferredClient, type Settings } fro
 import {
   HOME_URL,
   ZOOM_FACTOR,
+  clearBackHistory,
   goBackOrHome,
   isReportableLoadFailure,
   isZoomShortcut,
@@ -147,12 +148,20 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     web.loadURL(url).catch(() => undefined)
   }
 
+  const wake = (): void => {
+    state.resting = false
+    state.panelOpen = false
+    state.error = null
+    web
+      .loadURL(HOME_URL)
+      .then(() => clearBackHistory(web))
+      .catch(() => undefined)
+  }
+
   const runAction = (action: ToolbarAction, value?: unknown): void => {
     // 게임 중 쉬는 동안에도 사용자가 탐색을 요청하면 공식 사이트를 다시 연다.
     if (state.resting && ['back', 'home', 'reload', 'retry'].includes(action)) {
-      state.resting = false
-      state.error = null
-      load(HOME_URL)
+      wake()
       publish()
       return
     }
@@ -290,8 +299,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       closeAllPopups()
       load('about:blank')
     } else if (state.resting) {
-      state.resting = false
-      load(HOME_URL)
+      wake()
     }
     publish()
   })

@@ -83,7 +83,8 @@ main[hidden] {
   display: none;
 }
 
-#error {
+#error,
+#resting {
   display: flex;
   flex-direction: column;
   align-items: center;

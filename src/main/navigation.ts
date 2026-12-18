@@ -12,6 +12,8 @@ export type NavigationAction = 'back' | 'home' | 'reload' | 'focusToolbar'
 interface HistoryLike {
   canGoBack(): boolean
   goBack(): void
+  clear?(): void
+  clearHistory?(): void
 }
 
 // Electron 32부터 webContents.goBack 계열이 navigationHistory로 옮겨갔다.
@@ -20,7 +22,7 @@ function historyOf(contents: WebContents): HistoryLike {
     .navigationHistory
   return history && typeof history.canGoBack === 'function' && typeof history.goBack === 'function'
     ? (history as HistoryLike)
-    : contents
+    : (contents as unknown as HistoryLike)
 }
 
 export function goBackOrHome(contents: WebContents): void {
@@ -30,6 +32,13 @@ export function goBackOrHome(contents: WebContents): void {
   } else {
     void contents.loadURL(HOME_URL)
   }
+}
+
+// 게임 중 비워 둔 about:blank가 기록에 남으면 뒤로 가기가 빈 화면으로 간다.
+export function clearBackHistory(contents: WebContents): void {
+  const history = historyOf(contents)
+  if (typeof history.clear === 'function') history.clear()
+  else history.clearHistory?.()
 }
 
 // 사용자가 다른 링크를 눌러 이전 로딩이 취소된 경우(ERR_ABORTED)와 하위 프레임 실패는 오류 화면 대상이 아니다.
