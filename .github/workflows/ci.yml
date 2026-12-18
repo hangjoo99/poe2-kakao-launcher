@@ -58,6 +58,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  steamos-helper:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: SteamOS helper unit tests
+        run: python3 -m unittest discover -s tools/steamos -v
+
   # fork 전용: 테스트 설치 파일을 GE-Proton(umu-launcher)으로 설치·실행해 보는 스모크 테스트.
   # 로그인·게임 실행·Steam Deck 화면 조건은 검증하지 않는다. upstream PR에는 넣지 않는다.
   proton-smoke:
