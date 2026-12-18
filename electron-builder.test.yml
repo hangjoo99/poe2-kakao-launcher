@@ -10,5 +10,5 @@ win:
   executableName: poe2-kakao-launcher-test
 nsis:
   include: build/installer-test.nsh
-  artifactName: ${name}-test-${version}-setup.${ext}
+  artifactName: ${name}-${version}-setup.${ext}
 publish: null
