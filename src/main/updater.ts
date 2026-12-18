@@ -15,7 +15,7 @@ export function getAutoUpdater(): AppUpdater {
 
 export function createUpdaterHandlers(log: Pick<LogFunctions, 'info' | 'error'>): UpdaterHandlers {
   return {
-    registerListeners: () => {
+    registerListeners: (): void => {
       getAutoUpdater().on('checking-for-update', () => {
         log.info('Checking-for-update')
       })
@@ -29,7 +29,7 @@ export function createUpdaterHandlers(log: Pick<LogFunctions, 'info' | 'error'>)
         getAutoUpdater().quitAndInstall()
       })
     },
-    onReadyToShow: () => {
+    onReadyToShow: (): void => {
       getAutoUpdater().checkForUpdates()
     }
   }
