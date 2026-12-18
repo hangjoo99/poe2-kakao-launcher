@@ -16,9 +16,10 @@ function key(key: string, mods: Partial<Input> = {}): Input {
 }
 
 describe('zoom', () => {
-  it('steps by 5% within 75%–100% and resets to 90%', () => {
+  it('steps by 5% within 75%–95% and resets to 90%', () => {
     expect(nextZoom(0.9, 'zoomIn')).toBe(0.95)
-    expect(nextZoom(1.0, 'zoomIn')).toBe(1.0)
+    // 100%에서는 사이트가 모바일 레이아웃으로 바뀌어 게임 시작 버튼이 사라진다.
+    expect(nextZoom(0.95, 'zoomIn')).toBe(0.95)
     expect(nextZoom(0.75, 'zoomOut')).toBe(0.75)
     expect(nextZoom(0.8, 'zoomReset')).toBe(0.9)
     expect(clampZoom(0.8500000001)).toBe(0.85)

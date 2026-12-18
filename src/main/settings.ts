@@ -11,7 +11,8 @@ export interface Settings {
 }
 
 export const ZOOM_MIN = 0.75
-export const ZOOM_MAX = 1.0
+// 창 너비 1280px에서 100%로 보면 사이트가 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
+export const ZOOM_MAX = 0.95
 
 export const DEFAULT_SETTINGS: Settings = {
   schemaVersion: 1,

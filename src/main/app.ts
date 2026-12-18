@@ -25,6 +25,7 @@ export interface LauncherState {
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
+  popupOpen: boolean
 }
 
 export type ToolbarAction =
@@ -33,6 +34,7 @@ export type ToolbarAction =
   | 'togglePanel'
   | 'setPreferredClient'
   | 'installUpdate'
+  | 'closePopup'
 
 const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'back',
@@ -45,7 +47,8 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'retry',
   'togglePanel',
   'setPreferredClient',
-  'installUpdate'
+  'installUpdate',
+  'closePopup'
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
@@ -77,9 +80,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     panelOpen: false,
     error: null,
     updateReady: options.updateReady ?? false,
-    updateAvailable: options.updater !== undefined
+    updateAvailable: options.updater !== undefined,
+    popupOpen: false
   }
   let retryUrl: string | null = null
+  // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
+  const popups: BrowserWindow[] = []
 
   const mainWindow = new BrowserWindow({
     width: 1280,
@@ -122,8 +128,16 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 
   const publish = (): void => {
     if (mainWindow.isDestroyed() || web.isDestroyed()) return
+    state.popupOpen = popups.length > 0
     content.setVisible(!state.panelOpen && state.error === null)
     mainWindow.webContents.send('launcher:state', state)
+  }
+
+  const closeTopPopup = (): boolean => {
+    const popup = popups.pop()
+    if (!popup) return false
+    if (!popup.isDestroyed()) popup.close()
+    return true
   }
 
   const load = (url: string): void => {
@@ -135,12 +149,19 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     switch (action) {
       case 'back':
         state.panelOpen = false
+        if (closeTopPopup()) break
         state.error = null
         goBackOrHome(web)
+        break
+      case 'closePopup':
+        closeTopPopup()
         break
       case 'home':
         state.panelOpen = false
         state.error = null
+        while (closeTopPopup()) {
+          // 모든 팝업을 닫는다.
+        }
         load(HOME_URL)
         break
       case 'reload':
@@ -189,11 +210,14 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     publish()
   }
 
-  mainWindow.webContents.ipc.handle('launcher:action', (_event, action: unknown, value: unknown) => {
-    if (TOOLBAR_ACTIONS.includes(action as ToolbarAction)) {
-      runAction(action as ToolbarAction, value)
+  mainWindow.webContents.ipc.handle(
+    'launcher:action',
+    (_event, action: unknown, value: unknown) => {
+      if (TOOLBAR_ACTIONS.includes(action as ToolbarAction)) {
+        runAction(action as ToolbarAction, value)
+      }
     }
-  })
+  )
   mainWindow.webContents.ipc.handle('launcher:get-state', () => {
     return state
   })
@@ -227,6 +251,24 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     publish()
   })
   web.on('did-navigate-in-page', publish)
+
+  const trackPopup = (popup: BrowserWindow): void => {
+    popups.push(popup)
+    popup.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && (input.key === 'Escape' || shortcutFor(input) === 'back')) {
+        event.preventDefault()
+        popup.close()
+      }
+    })
+    popup.webContents.on('did-create-window', trackPopup)
+    popup.on('closed', () => {
+      const index = popups.indexOf(popup)
+      if (index !== -1) popups.splice(index, 1)
+      publish()
+    })
+    publish()
+  }
+  web.on('did-create-window', trackPopup)
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()

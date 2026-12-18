@@ -17,9 +17,14 @@
       <button type="button" data-action="back" id="back" title="뒤로 (Alt+←)">◀ 뒤로</button>
       <button type="button" data-action="home" title="홈 (Alt+Home)">⌂ 홈</button>
       <button type="button" data-action="reload" title="새로고침 (F5)">⟳ 새로고침</button>
+      <button type="button" data-action="closePopup" id="close-popup" class="accent" hidden>
+        창 닫기
+      </button>
       <span class="spacer"></span>
       <button type="button" data-action="zoomOut" title="축소 (Ctrl+-)" aria-label="축소">−</button>
-      <button type="button" data-action="zoomReset" id="zoom" title="기본 배율로 (Ctrl+0)">90%</button>
+      <button type="button" data-action="zoomReset" id="zoom" title="기본 배율로 (Ctrl+0)">
+        90%
+      </button>
       <button type="button" data-action="zoomIn" title="확대 (Ctrl+=)" aria-label="확대">+</button>
       <button type="button" data-action="installUpdate" id="update" class="accent" hidden>
         업데이트 적용
@@ -50,13 +55,30 @@
       </section>
       <section>
         <h2>조작 단축키</h2>
-        <p class="hint">Steam 컨트롤러 설정에서 버튼을 아래 키에 연결하면 터치 없이 조작할 수 있어요.</p>
+        <p class="hint">
+          Steam 컨트롤러 설정에서 버튼을 아래 키에 연결하면 터치 없이 조작할 수 있어요.
+        </p>
         <table>
-          <tr><td>뒤로</td><td>Alt + ←</td></tr>
-          <tr><td>홈</td><td>Alt + Home</td></tr>
-          <tr><td>새로고침</td><td>F5</td></tr>
-          <tr><td>배율 확대 / 축소 / 기본</td><td>Ctrl + = / Ctrl + - / Ctrl + 0</td></tr>
-          <tr><td>툴바로 이동 (방향키로 버튼 선택, Enter로 실행)</td><td>F6</td></tr>
+          <tr>
+            <td>뒤로</td>
+            <td>Alt + ←</td>
+          </tr>
+          <tr>
+            <td>홈</td>
+            <td>Alt + Home</td>
+          </tr>
+          <tr>
+            <td>새로고침</td>
+            <td>F5</td>
+          </tr>
+          <tr>
+            <td>배율 확대 / 축소 / 기본</td>
+            <td>Ctrl + = / Ctrl + - / Ctrl + 0</td>
+          </tr>
+          <tr>
+            <td>툴바로 이동 (방향키로 버튼 선택, Enter로 실행)</td>
+            <td>F6</td>
+          </tr>
         </table>
       </section>
       <button type="button" data-action="togglePanel" class="accent">닫기</button>

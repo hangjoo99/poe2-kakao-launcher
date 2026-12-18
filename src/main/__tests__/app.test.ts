@@ -320,6 +320,48 @@ describe('createWindow', () => {
     expect(mocks.content.reload).toHaveBeenCalledOnce()
   })
 
+  it('lets the toolbar, Back and Escape close frameless site popups', () => {
+    const makePopup = (): {
+      events: Map<string, Handler>
+      inputs: Map<string, Handler>
+      popup: Record<string, unknown>
+    } => {
+      const events = new Map<string, Handler>()
+      const inputs = new Map<string, Handler>()
+      const popup = {
+        on: vi.fn((event: string, handler: Handler) => events.set(event, handler)),
+        isDestroyed: vi.fn(() => false),
+        close: vi.fn(() => events.get('closed')?.()),
+        webContents: { on: vi.fn((event: string, handler: Handler) => inputs.set(event, handler)) }
+      }
+      return { events, inputs, popup }
+    }
+
+    const first = makePopup()
+    const second = makePopup()
+    mocks.contentEvents.emit('did-create-window', first.popup)
+    first.inputs.get('did-create-window')!(second.popup)
+    expect(lastState().popupOpen).toBe(true)
+
+    action('back')
+    expect(second.popup.close).toHaveBeenCalledOnce()
+    expect(first.popup.close).not.toHaveBeenCalled()
+    expect(mocks.content.goBack).not.toHaveBeenCalled()
+
+    const escape = { preventDefault: vi.fn() }
+    first.inputs.get('before-input-event')!(escape, { type: 'keyDown', key: 'Escape' })
+    expect(escape.preventDefault).toHaveBeenCalledOnce()
+    expect(first.popup.close).toHaveBeenCalledOnce()
+    expect(lastState().popupOpen).toBe(false)
+
+    const third = makePopup()
+    mocks.contentEvents.emit('did-create-window', third.popup)
+    action('home')
+    expect(third.popup.close).toHaveBeenCalledOnce()
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+    expect(lastState().popupOpen).toBe(false)
+  })
+
   it('ignores unknown toolbar actions', () => {
     action('quit')
     expect(mocks.window.webContents.send).not.toHaveBeenCalled()

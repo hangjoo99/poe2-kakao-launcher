@@ -7,6 +7,7 @@ export interface LauncherState {
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
+  popupOpen: boolean
 }
 
 export interface LauncherAPI {
