@@ -9,6 +9,7 @@ function render(state: LauncherState): void {
   byId('zoom').textContent = zoomText
   byId('zoom-panel').textContent = zoomText
   byId('update').hidden = !(state.updateAvailable && state.updateReady)
+  byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
 
   byId('panel').hidden = !state.panelOpen

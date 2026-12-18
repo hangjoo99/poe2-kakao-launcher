@@ -320,6 +320,54 @@ describe('createWindow', () => {
     expect(mocks.content.reload).toHaveBeenCalledOnce()
   })
 
+  it('lets the toolbar, Back and Escape close frameless site popups', () => {
+    const makePopup = (): {
+      emit: (event: string, ...args: unknown[]) => void
+      popup: Record<string, unknown>
+    } => {
+      const events = new Map<string, Handler>()
+      const listeners: Array<[string, Handler]> = []
+      const popup = {
+        on: vi.fn((event: string, handler: Handler) => events.set(event, handler)),
+        isDestroyed: vi.fn(() => false),
+        close: vi.fn(() => events.get('closed')?.()),
+        webContents: {
+          on: vi.fn((event: string, handler: Handler) => listeners.push([event, handler])),
+          setWindowOpenHandler: vi.fn(),
+          getURL: vi.fn(() => 'https://pathofexile2.kakaogames.com/main')
+        }
+      }
+      const emit = (event: string, ...args: unknown[]): void => {
+        for (const [name, handler] of listeners) if (name === event) handler(...args)
+      }
+      return { emit, popup }
+    }
+
+    const first = makePopup()
+    const second = makePopup()
+    mocks.contentEvents.emit('did-create-window', first.popup)
+    first.emit('did-create-window', second.popup)
+    expect(lastState().popupOpen).toBe(true)
+
+    action('back')
+    expect(second.popup.close).toHaveBeenCalledOnce()
+    expect(first.popup.close).not.toHaveBeenCalled()
+    expect(mocks.content.goBack).not.toHaveBeenCalled()
+
+    const escape = { preventDefault: vi.fn() }
+    first.emit('before-input-event', escape, { type: 'keyDown', key: 'Escape' })
+    expect(escape.preventDefault).toHaveBeenCalledOnce()
+    expect(first.popup.close).toHaveBeenCalledOnce()
+    expect(lastState().popupOpen).toBe(false)
+
+    const third = makePopup()
+    mocks.contentEvents.emit('did-create-window', third.popup)
+    action('home')
+    expect(third.popup.close).toHaveBeenCalledOnce()
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+    expect(lastState().popupOpen).toBe(false)
+  })
+
   it('ignores unknown toolbar actions', () => {
     action('quit')
     expect(mocks.window.webContents.send).not.toHaveBeenCalled()
