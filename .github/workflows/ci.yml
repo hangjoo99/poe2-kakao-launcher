@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Install
+        run: yarn install --frozen-lockfile
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Lint (no fix)
+        run: yarn lint:check
+
+      - name: Unit tests
+        run: yarn test
+
+      - name: Build prod package (no publish)
+        run: |
+          yarn electron-vite build
+          yarn electron-builder --win --x64 --publish never
+          if (-not (Select-String -Quiet -Path out/main/index.js -Pattern 'checkForUpdates')) { throw 'prod bundle lost the updater' }
+
+      - name: Build test package (no publish)
+        run: |
+          Remove-Item -Recurse -Force dist
+          yarn electron-vite build --mode test
+          yarn electron-builder --win --x64 --config electron-builder.test.yml --publish never
+          if (Select-String -Quiet -Path out/main/index.js -Pattern 'checkForUpdates|quitAndInstall') { throw 'test bundle still contains the updater' }
+          if (Test-Path dist/win-unpacked/resources/app-update.yml) { throw 'test package contains app-update.yml' }
+          if (-not (Test-Path dist/win-unpacked/poe2-kakao-launcher-test.exe)) { throw 'test executable missing' }
+
+      - name: Upload test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-installer
+          path: dist/*-test-*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # fork 전용: 테스트 설치 파일을 GE-Proton(umu-launcher)으로 설치·실행해 보는 스모크 테스트.
+  # 로그인·게임 실행·Steam Deck 화면 조건은 검증하지 않는다. upstream PR에는 넣지 않는다.
+  proton-smoke:
+    needs: check-and-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WINEPREFIX: ${{ github.workspace }}/prefix
+      PROTONPATH: GE-Proton
+      GAMEID: umu-default
+      UMU_HTTP_TIMEOUT: '60'
+    steps:
+      - name: Download test installer
+        uses: actions/download-artifact@v4
+        with:
+          name: test-installer
+          path: installer
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb imagemagick
+
+      - name: Install umu-launcher (zipapp)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p umu
+          gh release download --repo Open-Wine-Components/umu-launcher --pattern '*zipapp*' --dir umu
+          tar -xf umu/*zipapp*.tar -C umu
+          UMU_RUN="$(find umu -type f -name umu-run | head -n1)"
+          test -n "$UMU_RUN"
+          echo "UMU_RUN=$PWD/$UMU_RUN" >> "$GITHUB_ENV"
+
+      - name: Start virtual display
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Install launcher silently
+        run: |
+          SETUP="$(ls installer/*-setup.exe | head -n1)"
+          timeout 900 python3 -S "$UMU_RUN" "$SETUP" /S
+          APP="$WINEPREFIX/drive_c/POE2LauncherTest/poe2-kakao-launcher-test.exe"
+          test -f "$APP" || { echo "::error::test build not installed at C:\\POE2LauncherTest"; find "$WINEPREFIX/drive_c" -maxdepth 3 -iname '*poe2*'; exit 1; }
+          test ! -e "$WINEPREFIX/drive_c/POE2Launcher" || { echo "::error::test installer touched C:\\POE2Launcher"; exit 1; }
+
+      - name: Run launcher and capture screen
+        run: |
+          mkdir -p evidence
+          APP="$WINEPREFIX/drive_c/POE2LauncherTest/poe2-kakao-launcher-test.exe"
+          (cd "$(dirname "$APP")" && timeout 120 python3 -S "$UMU_RUN" "$APP" > "$GITHUB_WORKSPACE/evidence/run.log" 2>&1) &
+          sleep 90
+          import -display :99 -window root evidence/screen.png || true
+          wait || true
+          ROAMING="$(find "$WINEPREFIX/drive_c/users" -maxdepth 3 -type d -name Roaming | head -n1)"
+          ls -la "$ROAMING" > evidence/roaming.txt || true
+          test -d "$ROAMING/poe2-kakao-launcher-test" || { echo "::error::test userData was not created"; exit 1; }
+          test ! -e "$ROAMING/poe2-kakao-launcher" || { echo "::error::test build wrote to the prod userData"; exit 1; }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proton-smoke-evidence
+          path: evidence
+          retention-days: 14
