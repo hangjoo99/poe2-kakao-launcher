@@ -2,8 +2,9 @@ import electronUpdater, { type AppUpdater } from 'electron-updater'
 import type { LogFunctions } from 'electron-log'
 
 export interface UpdaterHandlers {
-  registerListeners: () => void
+  registerListeners: (onUpdateReady: () => void) => void
   onReadyToShow: () => void
+  install: () => void
 }
 
 export function getAutoUpdater(): AppUpdater {
@@ -15,7 +16,7 @@ export function getAutoUpdater(): AppUpdater {
 
 export function createUpdaterHandlers(log: Pick<LogFunctions, 'info' | 'error'>): UpdaterHandlers {
   return {
-    registerListeners: (): void => {
+    registerListeners: (onUpdateReady): void => {
       getAutoUpdater().on('checking-for-update', () => {
         log.info('Checking-for-update')
       })
@@ -24,13 +25,17 @@ export function createUpdaterHandlers(log: Pick<LogFunctions, 'info' | 'error'>)
         log.error('error', error)
       })
 
+      // 사용 중 강제 재시작을 막기 위해 바로 설치하지 않는다. 사용자가 적용을 누르거나 앱을 종료할 때 설치된다.
       getAutoUpdater().on('update-downloaded', () => {
         log.info('Ready-for-update')
-        getAutoUpdater().quitAndInstall()
+        onUpdateReady()
       })
     },
     onReadyToShow: (): void => {
       getAutoUpdater().checkForUpdates()
+    },
+    install: (): void => {
+      getAutoUpdater().quitAndInstall()
     }
   }
 }

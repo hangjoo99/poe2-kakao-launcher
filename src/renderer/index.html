@@ -1,8 +1,8 @@
 <!doctype html>
-<html>
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <title>Electron</title>
+    <title>POE2 Kakao Launcher</title>
     <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
     <meta
       http-equiv="Content-Security-Policy"
@@ -13,29 +13,63 @@
   </head>
 
   <body>
-    <div id="app">
-      <img alt="logo" class="logo" src="./assets/electron.svg" />
-      <div class="creator">Powered by electron-vite</div>
-      <div class="text">
-        Build an Electron app with
-        <span class="ts">TypeScript</span>
-      </div>
-      <p class="tip">Please try pressing <code>F12</code> to open the devTool</p>
-      <div class="actions">
-        <div class="action">
-          <a href="https://electron-vite.org/" target="_blank" rel="noreferrer">Documentation</a>
-        </div>
-        <div class="action">
-          <a id="ipcHandler" target="_blank" rel="noreferrer">Send IPC</a>
-        </div>
-      </div>
+    <header id="toolbar" role="toolbar" aria-label="런처 탐색">
+      <button type="button" data-action="back" id="back" title="뒤로 (Alt+←)">◀ 뒤로</button>
+      <button type="button" data-action="home" title="홈 (Alt+Home)">⌂ 홈</button>
+      <button type="button" data-action="reload" title="새로고침 (F5)">⟳ 새로고침</button>
+      <span class="spacer"></span>
+      <button type="button" data-action="zoomOut" title="축소 (Ctrl+-)" aria-label="축소">−</button>
+      <button type="button" data-action="zoomReset" id="zoom" title="기본 배율로 (Ctrl+0)">90%</button>
+      <button type="button" data-action="zoomIn" title="확대 (Ctrl+=)" aria-label="확대">+</button>
+      <button type="button" data-action="installUpdate" id="update" class="accent" hidden>
+        업데이트 적용
+      </button>
+      <button type="button" data-action="togglePanel" id="settings">⚙ 설정</button>
+    </header>
 
-      <ul class="versions">
-        <li class="electron-version"></li>
-        <li class="chrome-version"></li>
-        <li class="node-version"></li>
-      </ul>
-    </div>
+    <main id="panel" hidden>
+      <section>
+        <h2>게임 실행 방식</h2>
+        <div class="choices" role="radiogroup" aria-label="게임 실행 방식">
+          <button type="button" data-client="kakao" role="radio">카카오 (기본)</button>
+          <button type="button" data-client="global" role="radio">글로벌</button>
+          <button type="button" data-client="ask" role="radio">매번 묻기</button>
+        </div>
+        <p class="hint">
+          글로벌은 서울 게이트웨이에서 "버전정보가 맞지 않습니다" 같은 특수한 상황에서만 쓰세요.
+        </p>
+      </section>
+      <section>
+        <h2>화면 배율</h2>
+        <div class="choices">
+          <button type="button" data-action="zoomOut">− 축소</button>
+          <button type="button" data-action="zoomReset" id="zoom-panel">90%</button>
+          <button type="button" data-action="zoomIn">+ 확대</button>
+        </div>
+        <p class="hint">게임 시작 버튼이 보이지 않으면 배율 버튼을 눌러 90%로 되돌리세요.</p>
+      </section>
+      <section>
+        <h2>조작 단축키</h2>
+        <p class="hint">Steam 컨트롤러 설정에서 버튼을 아래 키에 연결하면 터치 없이 조작할 수 있어요.</p>
+        <table>
+          <tr><td>뒤로</td><td>Alt + ←</td></tr>
+          <tr><td>홈</td><td>Alt + Home</td></tr>
+          <tr><td>새로고침</td><td>F5</td></tr>
+          <tr><td>배율 확대 / 축소 / 기본</td><td>Ctrl + = / Ctrl + - / Ctrl + 0</td></tr>
+          <tr><td>툴바로 이동 (방향키로 버튼 선택, Enter로 실행)</td><td>F6</td></tr>
+        </table>
+      </section>
+      <button type="button" data-action="togglePanel" class="accent">닫기</button>
+    </main>
+
+    <main id="error" hidden>
+      <h2 id="error-title">페이지를 불러오지 못했습니다</h2>
+      <p id="error-detail" class="hint"></p>
+      <div class="choices">
+        <button type="button" data-action="retry" class="accent">다시 시도</button>
+        <button type="button" data-action="home">⌂ 홈으로</button>
+      </div>
+    </main>
 
     <script type="module" src="./src/renderer.ts"></script>
   </body>

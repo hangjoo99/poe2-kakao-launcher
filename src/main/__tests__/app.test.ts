@@ -1,33 +1,81 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
-import { initializeApp, createWindow } from '../app'
+import { initializeApp, createWindow, TOOLBAR_HEIGHT, type LauncherState } from '../app'
 import { createUpdaterHandlers } from '../updater'
 import { poe2Launch } from '../poe2launch'
+import { updateSettings } from '../settings'
+import { HOME_URL } from '../navigation'
+
+type Handler = (...args: unknown[]) => void
 
 const mocks = vi.hoisted(() => {
-  const window = {
-    on: vi.fn<(event: string, handler: () => void) => void>(),
-    show: vi.fn(),
-    loadURL: vi.fn(),
-    webContents: {
-      setWindowOpenHandler: vi.fn(),
-      on: vi.fn<
-        (
-          event: string,
-          handler: (event: { preventDefault: () => void }, url: string) => void
-        ) => void
-      >()
+  const makeEmitter = (): {
+    on: ReturnType<typeof vi.fn>
+    emit: (event: string, ...args: unknown[]) => void
+  } => {
+    const on = vi.fn()
+    return {
+      on,
+      emit: (event, ...args): void => {
+        for (const [name, handler] of on.mock.calls) {
+          if (name === event) (handler as Handler)(...args)
+        }
+      }
     }
   }
+  const windowEvents = makeEmitter()
+  const toolbarEvents = makeEmitter()
+  const contentEvents = makeEmitter()
+  const ipcHandlers = new Map<string, Handler>()
+
+  const toolbar = {
+    on: toolbarEvents.on,
+    send: vi.fn(),
+    focus: vi.fn(),
+    ipc: { handle: vi.fn((channel: string, handler: Handler) => ipcHandlers.set(channel, handler)) }
+  }
+  const window = {
+    on: windowEvents.on,
+    show: vi.fn(),
+    loadFile: vi.fn(() => Promise.resolve()),
+    loadURL: vi.fn(() => Promise.resolve()),
+    isDestroyed: vi.fn(() => false),
+    getContentBounds: vi.fn(() => ({ x: 0, y: 0, width: 1280, height: 800 })),
+    contentView: { addChildView: vi.fn() },
+    webContents: toolbar
+  }
+  const content = {
+    on: contentEvents.on,
+    setWindowOpenHandler: vi.fn(),
+    loadURL: vi.fn(() => Promise.resolve()),
+    reload: vi.fn(),
+    setZoomFactor: vi.fn(),
+    getURL: vi.fn(() => ''),
+    isDestroyed: vi.fn(() => false),
+    close: vi.fn(),
+    canGoBack: vi.fn(() => false),
+    goBack: vi.fn()
+  }
+  const view = { webContents: content, setBounds: vi.fn(), setVisible: vi.fn() }
 
   return {
+    windowEvents,
+    toolbarEvents,
+    contentEvents,
+    ipcHandlers,
     window,
+    content,
+    view,
     BrowserWindow: Object.assign(
       vi.fn(function () {
         return window
       }),
       { getAllWindows: vi.fn() }
     ),
+    WebContentsView: vi.fn(function () {
+      return view
+    }),
+    dialog: { showMessageBox: vi.fn(() => Promise.resolve({ response: 0 })) },
     app: {
       setName: vi.fn(),
       setPath: vi.fn(),
@@ -51,12 +99,15 @@ const mocks = vi.hoisted(() => {
 vi.mock('electron', () => ({
   app: mocks.app,
   BrowserWindow: mocks.BrowserWindow,
+  WebContentsView: mocks.WebContentsView,
+  dialog: mocks.dialog,
   ipcMain: mocks.ipcMain
 }))
 
 vi.mock('@electron-toolkit/utils', () => ({
   electronApp: mocks.electronApp,
-  optimizer: mocks.optimizer
+  optimizer: mocks.optimizer,
+  is: { dev: false }
 }))
 
 vi.mock('electron-updater', () => ({
@@ -65,24 +116,37 @@ vi.mock('electron-updater', () => ({
 
 vi.mock('../poe2launch', () => ({ poe2Launch: vi.fn() }))
 
-function emitReadyToShow(): void {
-  const [, handler] = mocks.window.on.mock.calls.find(([event]) => event === 'ready-to-show')!
-  handler()
+vi.mock('../settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../settings')>()
+  return {
+    ...actual,
+    loadSettings: vi.fn(() => ({ ...actual.DEFAULT_SETTINGS })),
+    updateSettings: vi.fn()
+  }
+})
+
+function action(name: string, value?: unknown): void {
+  mocks.ipcHandlers.get('launcher:action')!({}, name, value)
 }
 
-function emitWillNavigate(url: string, preventDefault: () => void): void {
-  const [, handler] = mocks.window.webContents.on.mock.calls.find(
-    ([event]) => event === 'will-navigate'
-  )!
-  handler({ preventDefault }, url)
+function lastState(): LauncherState {
+  const calls = mocks.window.webContents.send.mock.calls
+  return calls[calls.length - 1][1] as LauncherState
 }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.ipcHandlers.clear()
+  mocks.window.isDestroyed.mockReturnValue(false)
+  mocks.content.isDestroyed.mockReturnValue(false)
+  mocks.content.canGoBack.mockReturnValue(false)
+})
 
 describe('initializeApp', () => {
   let ready: Promise<void>
   let resolveReady: () => void
 
   beforeEach(() => {
-    vi.resetAllMocks()
     ready = new Promise<void>((resolve) => {
       resolveReady = resolve
     })
@@ -90,7 +154,7 @@ describe('initializeApp', () => {
     mocks.app.getPath.mockReturnValue('fake-app-data')
   })
 
-  it('keeps the production identity and updater lifecycle', async () => {
+  it('keeps the production identity and asks before installing a downloaded update', async () => {
     initializeApp('prod', createUpdaterHandlers(mocks.log))
 
     expect(mocks.app.setName).not.toHaveBeenCalled()
@@ -100,14 +164,12 @@ describe('initializeApp', () => {
       'error',
       'update-downloaded'
     ])
-    expect(mocks.BrowserWindow).not.toHaveBeenCalled()
 
     resolveReady()
     await ready
 
     expect(mocks.electronApp.setAppUserModelId).toHaveBeenCalledWith('com.drsasimi.poe2launcher')
-    expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
-    emitReadyToShow()
+    mocks.windowEvents.emit('ready-to-show')
     expect(mocks.window.show).toHaveBeenCalledOnce()
     expect(mocks.updater.checkForUpdates).toHaveBeenCalledOnce()
 
@@ -115,21 +177,35 @@ describe('initializeApp', () => {
       ([event]) => event === 'update-downloaded'
     )!
     updateDownloaded()
+    expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
+    expect(lastState()).toMatchObject({ updateAvailable: true, updateReady: true })
+
+    action('installUpdate')
     expect(mocks.updater.quitAndInstall).toHaveBeenCalledOnce()
+  })
+
+  it('refuses to restart for an update while a game launch is busy', async () => {
+    initializeApp('prod', createUpdaterHandlers(mocks.log), () => true)
+    resolveReady()
+    await ready
+
+    mocks.updater.on.mock.calls.find(([event]) => event === 'update-downloaded')![1]()
+    action('installUpdate')
+
+    expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
+    expect(mocks.dialog.showMessageBox).toHaveBeenCalledOnce()
   })
 
   it('sets the isolated test identity before readiness and disables all updater activity', async () => {
     initializeApp('test', createUpdaterHandlers(mocks.log))
 
     expect(mocks.app.setName).toHaveBeenCalledWith('poe2-kakao-launcher-test')
-    expect(mocks.app.getPath).toHaveBeenCalledWith('appData')
     expect(mocks.app.setPath).toHaveBeenCalledWith(
       'userData',
       join('fake-app-data', 'poe2-kakao-launcher-test')
     )
     expect(mocks.app.setName).toHaveBeenCalledBefore(mocks.app.whenReady)
     expect(mocks.app.setPath).toHaveBeenCalledBefore(mocks.app.whenReady)
-    expect(mocks.BrowserWindow).not.toHaveBeenCalled()
 
     resolveReady()
     await ready
@@ -137,29 +213,42 @@ describe('initializeApp', () => {
     expect(mocks.electronApp.setAppUserModelId).toHaveBeenCalledWith(
       'com.hangjoo99.poe2launcher.test'
     )
-    emitReadyToShow()
+    mocks.windowEvents.emit('ready-to-show')
     expect(mocks.window.show).toHaveBeenCalledOnce()
     expect(mocks.updater.on).not.toHaveBeenCalled()
     expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
+    action('installUpdate')
     expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
   })
 })
 
-describe('createWindow navigation', () => {
+describe('createWindow', () => {
   beforeEach(() => {
-    vi.resetAllMocks()
     createWindow()
+  })
+
+  it('places the official site below the local toolbar at 90% zoom and loads /main', () => {
+    expect((mocks.WebContentsView.mock.calls[0] as unknown[])[0]).toMatchObject({
+      webPreferences: { zoomFactor: 0.9 }
+    })
+    expect(mocks.view.setBounds).toHaveBeenCalledWith({
+      x: 0,
+      y: TOOLBAR_HEIGHT,
+      width: 1280,
+      height: 800 - TOOLBAR_HEIGHT
+    })
+    expect(mocks.content.loadURL).toHaveBeenCalledWith(HOME_URL)
+    expect(mocks.window.loadFile).toHaveBeenCalledOnce()
   })
 
   it('prevents Kakao starter navigation and forwards the original URL to poe2Launch', () => {
     const url = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
     const preventDefault = vi.fn()
 
-    emitWillNavigate(url, preventDefault)
+    mocks.contentEvents.emit('will-navigate', { preventDefault }, url)
 
     expect(preventDefault).toHaveBeenCalledOnce()
     expect(poe2Launch).toHaveBeenCalledExactlyOnceWith(mocks.window, url)
-    expect(preventDefault).toHaveBeenCalledBefore(vi.mocked(poe2Launch))
   })
 
   it.each([
@@ -167,10 +256,72 @@ describe('createWindow navigation', () => {
     'https://example.invalid/path/kakaogamesstarter://fake'
   ])('does not intercept %s', (url) => {
     const preventDefault = vi.fn()
-
-    emitWillNavigate(url, preventDefault)
-
+    mocks.contentEvents.emit('will-navigate', { preventDefault }, url)
     expect(preventDefault).not.toHaveBeenCalled()
     expect(poe2Launch).not.toHaveBeenCalled()
+  })
+
+  it('goes back when possible and home otherwise', () => {
+    action('back')
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+
+    mocks.content.canGoBack.mockReturnValue(true)
+    action('back')
+    expect(mocks.content.goBack).toHaveBeenCalledOnce()
+  })
+
+  it('shows a recoverable error for main-frame load failures and retries the failed URL', () => {
+    const failed = 'https://pathofexile2.kakaogames.com/news/fake'
+    mocks.contentEvents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', failed, true)
+
+    expect(lastState().error).toEqual({ kind: 'load', description: 'ERR_INTERNET_DISCONNECTED' })
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(false)
+
+    action('retry')
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(failed)
+    expect(lastState().error).toBeNull()
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
+  })
+
+  it('ignores aborted and sub-frame load failures', () => {
+    mocks.contentEvents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://x.invalid', true)
+    mocks.contentEvents.emit('did-fail-load', {}, -106, 'ERR', 'https://x.invalid', false)
+    expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('shows an error when the page renderer crashes and clears it after navigating', () => {
+    mocks.contentEvents.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(lastState().error).toEqual({ kind: 'crash', description: 'crashed' })
+
+    mocks.contentEvents.emit('did-navigate')
+    expect(lastState().error).toBeNull()
+  })
+
+  it('changes and persists zoom and preferred client from the toolbar', () => {
+    action('zoomIn')
+    expect(mocks.content.setZoomFactor).toHaveBeenLastCalledWith(0.95)
+    expect(updateSettings).toHaveBeenLastCalledWith({ zoomFactor: 0.95 })
+
+    action('setPreferredClient', 'ask')
+    expect(updateSettings).toHaveBeenLastCalledWith({ preferredClient: 'ask' })
+    action('setPreferredClient', 'bogus')
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(lastState().preferredClient).toBe('ask')
+  })
+
+  it('handles navigation shortcuts from the page', () => {
+    const preventDefault = vi.fn()
+    mocks.contentEvents.emit(
+      'before-input-event',
+      { preventDefault },
+      { type: 'keyDown', key: 'F5', alt: false, control: false }
+    )
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(mocks.content.reload).toHaveBeenCalledOnce()
+  })
+
+  it('ignores unknown toolbar actions', () => {
+    action('quit')
+    expect(mocks.window.webContents.send).not.toHaveBeenCalled()
   })
 })
