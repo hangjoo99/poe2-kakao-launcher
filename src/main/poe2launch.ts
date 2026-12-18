@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import { spawn } from 'child_process'
 import * as path from 'path'
 import { download, CancelError } from 'electron-dl'
+import { parseLaunchUrl } from './launchUrl'
 
 const POE2_INSTALL_PATH_CONFIG = 'poe2-install-path.json'
 const POE2_DRIVE_LETTERS = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
@@ -23,12 +24,8 @@ const POE2_FAST_SCAN_CHILD_PATHS = [
 ]
 
 export async function poe2Launch(win: BrowserWindow, url: string): Promise<void> {
-  // Url Unescape
-  const unescapedUrl = decodeURIComponent(url).replace('kakaogamesstarter://', '')
+  const { unescapedUrl, gameCode, gameStatus, execute, token, userCode } = parseLaunchUrl(url)
   console.log('Unescaped Url:', unescapedUrl)
-
-  // '|' Split
-  const [gameCode, gameStatus, execute, token, userCode] = unescapedUrl.split('|')
   console.log('Game Code:', gameCode)
   console.log('Game Status:', gameStatus)
   console.log('Execute:', execute)
