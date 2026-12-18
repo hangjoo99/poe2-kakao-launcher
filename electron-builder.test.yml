@@ -3,6 +3,9 @@
 extends: ./electron-builder.yml
 appId: com.hangjoo99.poe2launcher.test
 productName: poe2-kakao-launcher-test
+# NSIS의 업데이트 캐시·앱 데이터 경로는 package.json name에서 정해지므로 이름도 분리한다.
+extraMetadata:
+  name: poe2-kakao-launcher-test
 win:
   executableName: poe2-kakao-launcher-test
 nsis:

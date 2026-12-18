@@ -43,7 +43,7 @@ jobs:
 
       - name: Build test package (no publish)
         run: |
-          Remove-Item -Recurse -Force dist
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
           yarn electron-vite build --mode test
           yarn electron-builder --win --x64 --config electron-builder.test.yml --publish never
           if (Select-String -Quiet -Path out/main/index.js -Pattern 'checkForUpdates|quitAndInstall') { throw 'test bundle still contains the updater' }
@@ -80,6 +80,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb imagemagick
+          # Ubuntu 24.04의 AppArmor가 Steam Runtime(bwrap)의 비특권 user namespace를 막는다.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install umu-launcher (zipapp)
         env:
