@@ -31,6 +31,18 @@ export function isLaunchActive(): boolean {
   return launchState === 'resolving' || launchState === 'launching' || launchState === 'spawned'
 }
 
+type GameRunningListener = (running: boolean) => void
+const gameRunningListeners = new Set<GameRunningListener>()
+
+export function onGameRunningChange(listener: GameRunningListener): () => void {
+  gameRunningListeners.add(listener)
+  return () => gameRunningListeners.delete(listener)
+}
+
+function notifyGameRunning(running: boolean): void {
+  gameRunningListeners.forEach((listener) => listener(running))
+}
+
 class LaunchFailure extends Error {}
 
 const GAME_LAUNCH_FAILURE = '게임 실행에 실패했습니다. 설치 경로를 확인하고 다시 시도해주세요.'
@@ -74,10 +86,11 @@ export async function poe2Launch(win: BrowserWindow, url: string): Promise<void>
 
     launchState = 'launching'
     const exe = path.win32.join(gamePath, executeKakao64)
+    // 게임 출력은 읽지 않으므로 파이프를 만들지 않는다. 읽지 않는 파이프가 차면 게임이 멈출 수 있다.
     const child =
       client === 'kakao'
-        ? spawn(exe, ['--kakao', token, userCode], { cwd: gamePath })
-        : spawn(exe, { cwd: gamePath })
+        ? spawn(exe, ['--kakao', token, userCode], { cwd: gamePath, stdio: 'ignore' })
+        : spawn(exe, { cwd: gamePath, stdio: 'ignore' })
     await observeGameProcess(win, child)
   } catch (error) {
     if (error instanceof CancelError) {
@@ -99,12 +112,14 @@ function observeGameProcess(win: BrowserWindow, child: ChildProcess): Promise<vo
       if (finished) return
       spawned = true
       launchState = 'spawned'
+      notifyGameRunning(true)
       resolve()
     })
     child.on('error', () => {
       if (finished) return
       finished = true
       if (spawned) {
+        notifyGameRunning(false)
         void reportLaunchFailure(win, GAME_LAUNCH_FAILURE)
       } else {
         reject(new LaunchFailure(GAME_LAUNCH_FAILURE))
@@ -114,6 +129,7 @@ function observeGameProcess(win: BrowserWindow, child: ChildProcess): Promise<vo
       if (finished) return
       finished = true
       launchState = 'idle'
+      if (spawned) notifyGameRunning(false)
       resolve()
     })
   })

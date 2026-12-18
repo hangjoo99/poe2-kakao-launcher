@@ -2,10 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Input, WebContents } from 'electron'
 import {
   HOME_URL,
-  clampZoom,
   goBackOrHome,
   isReportableLoadFailure,
-  nextZoom,
+  isZoomShortcut,
   shortcutFor
 } from '../navigation'
 
@@ -15,14 +14,14 @@ function key(key: string, mods: Partial<Input> = {}): Input {
   return { type: 'keyDown', key, alt: false, control: false, ...mods } as Input
 }
 
-describe('zoom', () => {
-  it('steps by 5% within 75%–95% and resets to 90%', () => {
-    expect(nextZoom(0.9, 'zoomIn')).toBe(0.95)
-    // 100%에서는 사이트가 모바일 레이아웃으로 바뀌어 게임 시작 버튼이 사라진다.
-    expect(nextZoom(0.95, 'zoomIn')).toBe(0.95)
-    expect(nextZoom(0.75, 'zoomOut')).toBe(0.75)
-    expect(nextZoom(0.8, 'zoomReset')).toBe(0.9)
-    expect(clampZoom(0.8500000001)).toBe(0.85)
+describe('isZoomShortcut', () => {
+  it('catches Ctrl zoom keys so the fixed 90% zoom cannot change', () => {
+    expect(isZoomShortcut(key('=', { control: true }))).toBe(true)
+    expect(isZoomShortcut(key('+', { control: true }))).toBe(true)
+    expect(isZoomShortcut(key('-', { control: true }))).toBe(true)
+    expect(isZoomShortcut(key('0', { control: true }))).toBe(true)
+    expect(isZoomShortcut(key('-'))).toBe(false)
+    expect(isZoomShortcut({ ...key('=', { control: true }), type: 'keyUp' } as Input)).toBe(false)
   })
 })
 
@@ -61,10 +60,7 @@ describe('shortcutFor', () => {
     [key('BrowserBack'), 'back'],
     [key('Home', { alt: true }), 'home'],
     [key('F5'), 'reload'],
-    [key('F6'), 'focusToolbar'],
-    [key('=', { control: true }), 'zoomIn'],
-    [key('-', { control: true }), 'zoomOut'],
-    [key('0', { control: true }), 'zoomReset']
+    [key('F6'), 'focusToolbar']
   ])('maps %o to %s', (input, action) => {
     expect(shortcutFor(input)).toBe(action)
   })

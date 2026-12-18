@@ -2,14 +2,15 @@ import { app, BrowserWindow, WebContentsView, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { poe2Launch } from './poe2launch'
+import { onGameRunningChange, poe2Launch } from './poe2launch'
 import type { UpdaterHandlers } from './updater'
 import { loadSettings, updateSettings, type PreferredClient, type Settings } from './settings'
 import {
   HOME_URL,
+  ZOOM_FACTOR,
   goBackOrHome,
   isReportableLoadFailure,
-  nextZoom,
+  isZoomShortcut,
   shortcutFor,
   type NavigationAction
 } from './navigation'
@@ -19,13 +20,13 @@ const REMOTE_PRELOAD = '../preload/index.cjs'
 const TOOLBAR_PRELOAD = '../preload/toolbar.cjs'
 
 export interface LauncherState {
-  zoomFactor: number
   preferredClient: PreferredClient
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
   popupOpen: boolean
+  resting: boolean
 }
 
 export type ToolbarAction =
@@ -40,9 +41,6 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'back',
   'home',
   'reload',
-  'zoomIn',
-  'zoomOut',
-  'zoomReset',
   'focusToolbar',
   'retry',
   'togglePanel',
@@ -75,13 +73,13 @@ function saveSettings(patch: Partial<Omit<Settings, 'schemaVersion'>>): void {
 export function createWindow(options: WindowOptions = {}): WindowController {
   const settings = loadSettings()
   const state: LauncherState = {
-    zoomFactor: settings.zoomFactor,
     preferredClient: settings.preferredClient,
     panelOpen: false,
     error: null,
     updateReady: options.updateReady ?? false,
     updateAvailable: options.updater !== undefined,
-    popupOpen: false
+    popupOpen: false,
+    resting: false
   }
   let retryUrl: string | null = null
   // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
@@ -106,9 +104,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     webPreferences: {
       preload: join(__dirname, REMOTE_PRELOAD),
       sandbox: false,
-      // 홈페이지는 CSS 너비 1280px 이하에서 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
-      // 스팀덱(1280x800)에서도 PC 레이아웃이 나오도록 기본 90%로 축소한다.
-      zoomFactor: settings.zoomFactor
+      zoomFactor: ZOOM_FACTOR
     }
   })
   const web = content.webContents
@@ -129,7 +125,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const publish = (): void => {
     if (mainWindow.isDestroyed() || web.isDestroyed()) return
     state.popupOpen = popups.length > 0
-    content.setVisible(!state.panelOpen && state.error === null)
+    content.setVisible(!state.panelOpen && state.error === null && !state.resting)
     mainWindow.webContents.send('launcher:state', state)
   }
 
@@ -140,12 +136,26 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     return true
   }
 
+  const closeAllPopups = (): void => {
+    while (closeTopPopup()) {
+      // 모든 팝업을 닫는다.
+    }
+  }
+
   const load = (url: string): void => {
     // 실패는 did-fail-load에서 화면으로 알린다.
     web.loadURL(url).catch(() => undefined)
   }
 
   const runAction = (action: ToolbarAction, value?: unknown): void => {
+    // 게임 중 쉬는 동안에도 사용자가 탐색을 요청하면 공식 사이트를 다시 연다.
+    if (state.resting && ['back', 'home', 'reload', 'retry'].includes(action)) {
+      state.resting = false
+      state.error = null
+      load(HOME_URL)
+      publish()
+      return
+    }
     switch (action) {
       case 'back':
         state.panelOpen = false
@@ -159,9 +169,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       case 'home':
         state.panelOpen = false
         state.error = null
-        while (closeTopPopup()) {
-          // 모든 팝업을 닫는다.
-        }
+        closeAllPopups()
         load(HOME_URL)
         break
       case 'reload':
@@ -173,13 +181,6 @@ export function createWindow(options: WindowOptions = {}): WindowController {
           state.error = null
           web.reload()
         }
-        break
-      case 'zoomIn':
-      case 'zoomOut':
-      case 'zoomReset':
-        state.zoomFactor = nextZoom(state.zoomFactor, action)
-        web.setZoomFactor(state.zoomFactor)
-        saveSettings({ zoomFactor: state.zoomFactor })
         break
       case 'focusToolbar':
         mainWindow.webContents.focus()
@@ -223,6 +224,10 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
 
   const onInput = (event: Electron.Event, input: Electron.Input): void => {
+    if (isZoomShortcut(input)) {
+      event.preventDefault()
+      return
+    }
     const action = shortcutFor(input)
     if (action) {
       event.preventDefault()
@@ -231,6 +236,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   }
   web.on('before-input-event', onInput)
   mainWindow.webContents.on('before-input-event', onInput)
+  // Ctrl+휠 등으로 배율이 바뀌면 모바일 레이아웃으로 넘어갈 수 있어 다시 90%로 되돌린다.
+  web.on('zoom-changed', () => web.setZoomFactor(ZOOM_FACTOR))
 
   web.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isReportableLoadFailure(errorCode, isMainFrame)) return
@@ -245,7 +252,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     publish()
   })
   web.on('did-navigate', () => {
-    web.setZoomFactor(state.zoomFactor)
+    web.setZoomFactor(ZOOM_FACTOR)
     state.error = null
     retryUrl = null
     publish()
@@ -275,7 +282,22 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     options.updater?.onReadyToShow()
   })
 
+  // 게임이 실행되는 동안 공식 사이트를 비워 런처가 CPU·메모리를 쓰지 않게 하고, 게임이 끝나면 다시 연다.
+  const stopWatchingGame = onGameRunningChange((running) => {
+    if (running) {
+      state.resting = true
+      state.panelOpen = false
+      closeAllPopups()
+      load('about:blank')
+    } else if (state.resting) {
+      state.resting = false
+      load(HOME_URL)
+    }
+    publish()
+  })
+
   mainWindow.on('closed', () => {
+    stopWatchingGame()
     if (!web.isDestroyed()) web.close()
   })
 

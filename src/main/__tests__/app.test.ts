@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
 import { initializeApp, createWindow, TOOLBAR_HEIGHT, type LauncherState } from '../app'
 import { createUpdaterHandlers } from '../updater'
-import { poe2Launch } from '../poe2launch'
+import { onGameRunningChange, poe2Launch } from '../poe2launch'
 import { updateSettings } from '../settings'
 import { HOME_URL } from '../navigation'
 
@@ -114,7 +114,10 @@ vi.mock('electron-updater', () => ({
   default: { autoUpdater: mocks.updater }
 }))
 
-vi.mock('../poe2launch', () => ({ poe2Launch: vi.fn() }))
+vi.mock('../poe2launch', () => ({
+  poe2Launch: vi.fn(),
+  onGameRunningChange: vi.fn((): (() => void) => () => undefined)
+}))
 
 vi.mock('../settings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../settings')>()
@@ -297,16 +300,45 @@ describe('createWindow', () => {
     expect(lastState().error).toBeNull()
   })
 
-  it('changes and persists zoom and preferred client from the toolbar', () => {
-    action('zoomIn')
-    expect(mocks.content.setZoomFactor).toHaveBeenLastCalledWith(0.95)
-    expect(updateSettings).toHaveBeenLastCalledWith({ zoomFactor: 0.95 })
+  it('keeps zoom fixed at 90% and persists the preferred client from the toolbar', () => {
+    const zoomKey = { preventDefault: vi.fn() }
+    mocks.contentEvents.emit('before-input-event', zoomKey, {
+      type: 'keyDown',
+      key: '=',
+      alt: false,
+      control: true
+    })
+    expect(zoomKey.preventDefault).toHaveBeenCalledOnce()
+    mocks.contentEvents.emit('zoom-changed', {}, 'in')
+    expect(mocks.content.setZoomFactor).toHaveBeenLastCalledWith(0.9)
 
     action('setPreferredClient', 'ask')
     expect(updateSettings).toHaveBeenLastCalledWith({ preferredClient: 'ask' })
     action('setPreferredClient', 'bogus')
-    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(updateSettings).toHaveBeenCalledOnce()
     expect(lastState().preferredClient).toBe('ask')
+  })
+
+  it('rests the official site while the game runs and restores it when the game exits', () => {
+    const [listener] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
+
+    listener(true)
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith('about:blank')
+    expect(lastState().resting).toBe(true)
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(false)
+
+    listener(false)
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+    expect(lastState().resting).toBe(false)
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
+
+    listener(true)
+    action('home')
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+    expect(lastState().resting).toBe(false)
+    const loads = mocks.content.loadURL.mock.calls.length
+    listener(false)
+    expect(mocks.content.loadURL.mock.calls.length).toBe(loads)
   })
 
   it('handles navigation shortcuts from the page', () => {

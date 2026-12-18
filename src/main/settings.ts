@@ -7,18 +7,11 @@ export type PreferredClient = 'kakao' | 'global' | 'ask'
 export interface Settings {
   schemaVersion: 1
   preferredClient: PreferredClient
-  zoomFactor: number
 }
-
-export const ZOOM_MIN = 0.75
-// 창 너비 1280px에서 100%로 보면 사이트가 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
-export const ZOOM_MAX = 0.95
 
 export const DEFAULT_SETTINGS: Settings = {
   schemaVersion: 1,
-  preferredClient: 'kakao',
-  // 홈페이지는 CSS 너비 1280px 이하에서 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
-  zoomFactor: 0.9
+  preferredClient: 'kakao'
 }
 
 const SETTINGS_FILE = 'settings.json'
@@ -32,12 +25,7 @@ function normalize(raw: unknown): Settings {
   const preferredClient = ['kakao', 'global', 'ask'].includes(source.preferredClient as string)
     ? (source.preferredClient as PreferredClient)
     : DEFAULT_SETTINGS.preferredClient
-  const zoom = source.zoomFactor
-  const zoomFactor =
-    typeof zoom === 'number' && Number.isFinite(zoom) && zoom >= ZOOM_MIN && zoom <= ZOOM_MAX
-      ? zoom
-      : DEFAULT_SETTINGS.zoomFactor
-  return { schemaVersion: 1, preferredClient, zoomFactor }
+  return { schemaVersion: 1, preferredClient }
 }
 
 export function loadSettings(): Settings {

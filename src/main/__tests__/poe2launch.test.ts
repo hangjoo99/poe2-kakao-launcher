@@ -4,7 +4,7 @@ import * as fs from 'fs'
 import { spawn, type ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { download, CancelError } from 'electron-dl'
-import { isLaunchActive, poe2Launch } from '../poe2launch'
+import { isLaunchActive, onGameRunningChange, poe2Launch } from '../poe2launch'
 import type { PreferredClient } from '../settings'
 
 vi.mock('electron', () => ({
@@ -78,7 +78,7 @@ describe('poe2Launch', () => {
     await poe2Launch(win, launchUrl)
 
     expect(vi.mocked(spawn).mock.calls).toEqual([
-      [executable, ['--kakao', 'fake token', 'fakeUser'], { cwd: installPath }]
+      [executable, ['--kakao', 'fake token', 'fakeUser'], { cwd: installPath, stdio: 'ignore' }]
     ])
     expect(dialog.showMessageBox).toHaveBeenCalledOnce()
   })
@@ -88,7 +88,9 @@ describe('poe2Launch', () => {
 
     await poe2Launch(win, launchUrl)
 
-    expect(vi.mocked(spawn).mock.calls).toEqual([[executable, { cwd: installPath }]])
+    expect(vi.mocked(spawn).mock.calls).toEqual([
+      [executable, { cwd: installPath, stdio: 'ignore' }]
+    ])
     expect(dialog.showMessageBox).toHaveBeenCalledOnce()
   })
 
@@ -102,11 +104,28 @@ describe('poe2Launch', () => {
       expect(dialog.showMessageBox).not.toHaveBeenCalled()
       expect(vi.mocked(spawn).mock.calls).toEqual([
         preference === 'kakao'
-          ? [executable, ['--kakao', 'fake token', 'fakeUser'], { cwd: installPath }]
-          : [executable, { cwd: installPath }]
+          ? [
+              executable,
+              ['--kakao', 'fake token', 'fakeUser'],
+              { cwd: installPath, stdio: 'ignore' }
+            ]
+          : [executable, { cwd: installPath, stdio: 'ignore' }]
       ])
     }
   )
+
+  it('announces when the game starts and stops running', async () => {
+    setPreference('kakao')
+    const listener = vi.fn()
+    const stop = onGameRunningChange(listener)
+
+    await poe2Launch(win, launchUrl)
+    expect(listener.mock.calls).toEqual([[true]])
+
+    child.emit('exit', 0, null)
+    expect(listener.mock.calls).toEqual([[true], [false]])
+    stop()
+  })
 
   it('blocks duplicate requests during resolution, client selection, spawn and game lifetime', async () => {
     let answer!: (result: Electron.MessageBoxReturnValue) => void
@@ -245,7 +264,8 @@ describe('poe2Launch', () => {
       JSON.stringify({ installPath: detected }, null, 2)
     )
     expect(spawn).toHaveBeenCalledWith(detectedExe, ['--kakao', 'fake token', 'fakeUser'], {
-      cwd: detected
+      cwd: detected,
+      stdio: 'ignore'
     })
   })
 
@@ -268,7 +288,8 @@ describe('poe2Launch', () => {
       JSON.stringify({ installPath: detected }, null, 2)
     )
     expect(spawn).toHaveBeenCalledWith(detectedExe, ['--kakao', 'fake token', 'fakeUser'], {
-      cwd: detected
+      cwd: detected,
+      stdio: 'ignore'
     })
   })
 })

@@ -5,15 +5,13 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 function render(state: LauncherState): void {
-  const zoomText = `${Math.round(state.zoomFactor * 100)}%`
-  byId('zoom').textContent = zoomText
-  byId('zoom-panel').textContent = zoomText
   byId('update').hidden = !(state.updateAvailable && state.updateReady)
   byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
 
   byId('panel').hidden = !state.panelOpen
-  byId('error').hidden = state.panelOpen || state.error === null
+  byId('resting').hidden = state.panelOpen || !state.resting
+  byId('error').hidden = state.panelOpen || state.resting || state.error === null
   if (state.error) {
     byId('error-title').textContent =
       state.error.kind === 'crash' ? '페이지가 응답하지 않습니다' : '페이지를 불러오지 못했습니다'

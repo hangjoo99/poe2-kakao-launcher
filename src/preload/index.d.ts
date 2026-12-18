@@ -1,13 +1,13 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 
 export interface LauncherState {
-  zoomFactor: number
   preferredClient: 'kakao' | 'global' | 'ask'
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
   popupOpen: boolean
+  resting: boolean
 }
 
 export interface LauncherAPI {

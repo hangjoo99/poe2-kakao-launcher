@@ -1,29 +1,13 @@
 import type { Input, WebContents } from 'electron'
-import { DEFAULT_SETTINGS, ZOOM_MAX, ZOOM_MIN } from './settings'
 
 // 루트(/)는 게임 시작 버튼이 없는 poe2.kakaogames.com 으로 리다이렉트되므로 /main 으로 직접 진입
 export const HOME_URL = 'https://pathofexile2.kakaogames.com/main'
-export const ZOOM_STEP = 0.05
+// 홈페이지는 CSS 너비 1280px 이하에서 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
+// 스팀덱(1280x800)에서도 PC 레이아웃이 나오도록 90%로 고정한다.
+export const ZOOM_FACTOR = 0.9
 const ERR_ABORTED = -3
 
-export type NavigationAction =
-  | 'back'
-  | 'home'
-  | 'reload'
-  | 'zoomIn'
-  | 'zoomOut'
-  | 'zoomReset'
-  | 'focusToolbar'
-
-export function clampZoom(zoom: number): number {
-  const rounded = Math.round(zoom * 100) / 100
-  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, rounded))
-}
-
-export function nextZoom(current: number, action: 'zoomIn' | 'zoomOut' | 'zoomReset'): number {
-  if (action === 'zoomReset') return DEFAULT_SETTINGS.zoomFactor
-  return clampZoom(current + (action === 'zoomIn' ? ZOOM_STEP : -ZOOM_STEP))
-}
+export type NavigationAction = 'back' | 'home' | 'reload' | 'focusToolbar'
 
 interface HistoryLike {
   canGoBack(): boolean
@@ -61,8 +45,10 @@ export function shortcutFor(input: Input): NavigationAction | null {
   if (key === 'BrowserHome' || (input.alt && key === 'Home')) return 'home'
   if (key === 'F5' || key === 'BrowserRefresh') return 'reload'
   if (key === 'F6') return 'focusToolbar'
-  if (input.control && (key === '=' || key === '+')) return 'zoomIn'
-  if (input.control && key === '-') return 'zoomOut'
-  if (input.control && key === '0') return 'zoomReset'
   return null
+}
+
+// 배율은 90%로 고정이라 Ctrl+= / Ctrl+- / Ctrl+0 확대·축소를 막는다.
+export function isZoomShortcut(input: Input): boolean {
+  return input.type === 'keyDown' && input.control && ['=', '+', '-', '0'].includes(input.key)
 }
