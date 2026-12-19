@@ -126,14 +126,20 @@ jobs:
           test -f "$APP" || { echo "::error::test build not installed at C:\\POE2LauncherTest"; find "$WINEPREFIX/drive_c" -maxdepth 3 -iname '*poe2*'; exit 1; }
           test ! -e "$WINEPREFIX/drive_c/POE2Launcher" || { echo "::error::test installer touched C:\\POE2Launcher"; exit 1; }
 
-      - name: Run launcher and capture screen
+      - name: Re-run setup like Steam and capture screen
         run: |
           mkdir -p evidence
+          SETUP="$(ls installer/*-setup.exe | head -n1)"
           APP="$WINEPREFIX/drive_c/POE2LauncherTest/poe2-kakao-launcher-test.exe"
-          (cd "$(dirname "$APP")" && timeout 120 python3 -S "$UMU_RUN" "$APP" > "$GITHUB_WORKSPACE/evidence/run.log" 2>&1) &
+          BEFORE="$(stat -c %Y "$APP")"
+          # Steam에 등록된 대상이 설치 파일이어도 두 번째 실행은 설치 없이 설치된 런처를 열어야 한다.
+          (timeout 120 python3 -S "$UMU_RUN" "$SETUP" > "$GITHUB_WORKSPACE/evidence/run.log" 2>&1) &
           sleep 90
           import -display :99 -window root evidence/screen.png || true
+          ps -eo args | grep -c '[p]oe2-kakao-launcher-test.exe' > evidence/launcher-processes.txt || true
           wait || true
+          test "$(stat -c %Y "$APP")" = "$BEFORE" || { echo "::error::re-running setup reinstalled the launcher"; exit 1; }
+          test "$(cat evidence/launcher-processes.txt)" != "0" || { echo "::error::re-running setup did not start the installed launcher"; exit 1; }
           ROAMING="$(find "$WINEPREFIX/drive_c/users" -maxdepth 3 -type d -name Roaming | head -n1)"
           ls -la "$ROAMING" > evidence/roaming.txt || true
           test -d "$ROAMING/poe2-kakao-launcher-test" || { echo "::error::test userData was not created"; exit 1; }
