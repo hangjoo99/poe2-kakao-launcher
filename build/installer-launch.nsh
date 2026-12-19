@@ -16,8 +16,13 @@
       ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
         ${VersionCompare} "$R2" "${VERSION}" $R3
         ${If} $R3 != 2
+          SetOutPath $INSTDIR
+          ClearErrors
           Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
-          !insertmacro quitSuccess
+          ; 설치된 런처를 열지 못하면 평소처럼 다시 설치해 복구한다.
+          ${IfNot} ${Errors}
+            !insertmacro quitSuccess
+          ${EndIf}
         ${EndIf}
       ${EndIf}
     ${EndIf}
