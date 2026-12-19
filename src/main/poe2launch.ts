@@ -202,7 +202,9 @@ async function findOtherPrefixInstalls(execute: string): Promise<InstallCandidat
   const candidates: InstallCandidate[] = []
   const seen = new Set<string>()
   for (const entry of entries) {
-    if (!entry.isDirectory() || !/^\d+$/.test(entry.name) || entry.name === ownItem) continue
+    // 저장소를 옮기며 바로가기(symlink)로 바꾼 prefix도 있으므로 실제 파일 확인은 isPoe2InstallPath에 맡긴다.
+    const folder = entry.isDirectory() || entry.isSymbolicLink()
+    if (!folder || !/^\d+$/.test(entry.name) || entry.name === ownItem) continue
     for (const suffix of POE2_INSTALL_PATH_SUFFIXES) {
       const installPath = path.win32.join(root, entry.name, 'pfx', 'drive_c', suffix)
       const key = installPath.toLowerCase()
