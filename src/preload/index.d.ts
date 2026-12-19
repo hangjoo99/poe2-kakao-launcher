@@ -9,6 +9,7 @@ export interface LauncherState {
   popupOpen: boolean
   resting: boolean
   gameRunning: boolean
+  quitPrompt: 'confirm' | 'blocked' | null
 }
 
 export interface LauncherAPI {

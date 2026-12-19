@@ -5,14 +5,19 @@ function byId<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
 }
 
+let shownQuitPrompt: LauncherState['quitPrompt'] = null
+
 function render(state: LauncherState): void {
   byId('update').hidden = !(state.updateAvailable && state.updateReady)
   byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
 
+  const prompting = state.quitPrompt !== null
   byId('panel').hidden = !state.panelOpen
-  byId('resting').hidden = state.panelOpen || !state.resting
-  byId('error').hidden = state.panelOpen || state.resting || state.error === null
+  byId('resting').hidden = state.panelOpen || prompting || !state.resting
+  byId('error').hidden = state.panelOpen || prompting || state.resting || state.error === null
+  byId('quit-confirm').hidden = state.quitPrompt !== 'confirm'
+  byId('quit-blocked').hidden = state.quitPrompt !== 'blocked'
   if (state.error) {
     byId('error-title').textContent =
       state.error.kind === 'crash' ? '페이지가 응답하지 않습니다' : '페이지를 불러오지 못했습니다'
@@ -22,6 +27,12 @@ function render(state: LauncherState): void {
   document.querySelectorAll<HTMLButtonElement>('[data-client]').forEach((button) => {
     button.setAttribute('aria-checked', String(button.dataset.client === state.preferredClient))
   })
+
+  // A를 한 번 더 눌러도 바로 종료되지 않게, 확인 화면이 뜨면 안전한 버튼에 포커스를 둔다.
+  if (state.quitPrompt !== shownQuitPrompt && state.quitPrompt !== null) {
+    byId(`quit-${state.quitPrompt}`).querySelector<HTMLButtonElement>('[data-default]')?.focus()
+  }
+  shownQuitPrompt = state.quitPrompt
 }
 
 function focusableButtons(): HTMLButtonElement[] {

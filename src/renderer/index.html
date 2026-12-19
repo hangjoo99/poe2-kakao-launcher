@@ -25,6 +25,7 @@
         업데이트 적용
       </button>
       <button type="button" data-action="togglePanel" id="settings">설정</button>
+      <button type="button" data-action="quit" id="quit">✕ 종료</button>
     </header>
 
     <main id="panel" hidden>
@@ -71,6 +72,11 @@
             <td>A</td>
             <td>Enter</td>
           </tr>
+          <tr>
+            <td>런처 종료</td>
+            <td>툴바의 ✕ 종료 → 종료</td>
+            <td></td>
+          </tr>
         </table>
       </section>
       <button type="button" data-action="togglePanel" class="accent">닫기</button>
@@ -92,6 +98,23 @@
       <div class="choices">
         <button type="button" data-action="retry" class="accent">다시 시도</button>
         <button type="button" data-action="home">⌂ 홈으로</button>
+      </div>
+    </main>
+    <main id="quit-confirm" hidden>
+      <h2>런처를 종료할까요?</h2>
+      <p class="hint">다시 쓰려면 Steam에서 다시 실행하면 돼요.</p>
+      <div class="choices">
+        <button type="button" data-action="cancelQuit" data-default>취소</button>
+        <button type="button" data-action="confirmQuit" class="accent">종료</button>
+      </div>
+    </main>
+    <main id="quit-blocked" hidden>
+      <h2>게임 실행 중에는 런처를 종료할 수 없어요</h2>
+      <p class="hint">
+        런처를 끄면 게임까지 같이 꺼질 수 있어서 막아 두었어요. 게임을 먼저 끈 다음 다시 눌러 주세요.
+      </p>
+      <div class="choices">
+        <button type="button" data-action="cancelQuit" data-default>확인</button>
       </div>
     </main>
 

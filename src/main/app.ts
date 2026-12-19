@@ -29,6 +29,7 @@ export interface LauncherState {
   popupOpen: boolean
   resting: boolean
   gameRunning: boolean
+  quitPrompt: 'confirm' | 'blocked' | null
 }
 
 export type ToolbarAction =
@@ -38,6 +39,11 @@ export type ToolbarAction =
   | 'setPreferredClient'
   | 'installUpdate'
   | 'closePopup'
+  | 'quit'
+  | 'confirmQuit'
+  | 'cancelQuit'
+
+const QUIT_ACTIONS: readonly ToolbarAction[] = ['quit', 'confirmQuit', 'cancelQuit']
 
 const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'back',
@@ -48,7 +54,8 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'togglePanel',
   'setPreferredClient',
   'installUpdate',
-  'closePopup'
+  'closePopup',
+  ...QUIT_ACTIONS
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
@@ -84,7 +91,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     updateAvailable: options.updater !== undefined,
     popupOpen: false,
     resting: false,
-    gameRunning: false
+    gameRunning: false,
+    quitPrompt: null
   }
   let retryUrl: string | null = null
   // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
@@ -130,7 +138,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const publish = (): void => {
     if (mainWindow.isDestroyed() || web.isDestroyed()) return
     state.popupOpen = popups.length > 0
-    content.setVisible(!state.panelOpen && state.error === null && !state.resting)
+    content.setVisible(
+      !state.panelOpen && state.error === null && !state.resting && state.quitPrompt === null
+    )
     mainWindow.webContents.send('launcher:state', state)
   }
 
@@ -162,7 +172,16 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       .catch(() => undefined)
   }
 
+  // 런처가 Steam에 등록된 프로세스라서 게임 중에 끄면 게임도 함께 정리될 수 있다.
+  const launchBusy = (): boolean => state.gameRunning || (options.isLaunchBusy?.() ?? false)
+
   const runAction = (action: ToolbarAction, value?: unknown): void => {
+    // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다.
+    if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
+      state.quitPrompt = null
+      publish()
+      return
+    }
     // 게임 중 쉬는 동안에도 사용자가 탐색을 요청하면 공식 사이트를 다시 연다.
     if (state.resting && ['back', 'home', 'reload', 'retry'].includes(action)) {
       wake()
@@ -170,6 +189,22 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       return
     }
     switch (action) {
+      case 'quit':
+        state.panelOpen = false
+        state.quitPrompt = launchBusy() ? 'blocked' : 'confirm'
+        break
+      case 'confirmQuit':
+        if (state.quitPrompt !== 'confirm') break
+        if (launchBusy()) {
+          state.quitPrompt = 'blocked'
+          break
+        }
+        closeAllPopups()
+        app.quit()
+        return
+      case 'cancelQuit':
+        state.quitPrompt = null
+        break
       case 'back':
         state.panelOpen = false
         if (closeTopPopup()) break
@@ -306,6 +341,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (running) {
       state.resting = true
       state.panelOpen = false
+      if (state.quitPrompt === 'confirm') state.quitPrompt = 'blocked'
       closeAllPopups()
       load('about:blank')
     } else if (state.resting) {

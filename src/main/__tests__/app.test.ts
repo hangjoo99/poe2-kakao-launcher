@@ -439,7 +439,55 @@ describe('createWindow', () => {
   })
 
   it('ignores unknown toolbar actions', () => {
-    action('quit')
+    action('bogus')
     expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('quits only after confirmation and lets any other control cancel the prompt', () => {
+    action('confirmQuit')
+    expect(mocks.app.quit).not.toHaveBeenCalled()
+
+    action('quit')
+    expect(lastState().quitPrompt).toBe('confirm')
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(false)
+    action('back')
+    expect(lastState().quitPrompt).toBeNull()
+    expect(mocks.content.goBack).not.toHaveBeenCalled()
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
+
+    action('quit')
+    action('cancelQuit')
+    expect(lastState().quitPrompt).toBeNull()
+    expect(mocks.app.quit).not.toHaveBeenCalled()
+
+    action('togglePanel')
+    action('quit')
+    expect(lastState()).toMatchObject({ quitPrompt: 'confirm', panelOpen: false })
+    action('confirmQuit')
+    expect(mocks.app.quit).toHaveBeenCalledOnce()
+  })
+
+  it('blocks quitting while the game runs or a launch is in progress', () => {
+    const [listener] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
+    action('quit')
+    listener(true)
+    expect(lastState().quitPrompt).toBe('blocked')
+    action('confirmQuit')
+    expect(mocks.app.quit).not.toHaveBeenCalled()
+    action('cancelQuit')
+    action('quit')
+    expect(lastState().quitPrompt).toBe('blocked')
+
+    let busy = true
+    createWindow({ isLaunchBusy: () => busy })
+    action('quit')
+    expect(lastState().quitPrompt).toBe('blocked')
+    action('cancelQuit')
+    busy = false
+    action('quit')
+    busy = true
+    action('confirmQuit')
+    expect(lastState().quitPrompt).toBe('blocked')
+    expect(mocks.app.quit).not.toHaveBeenCalled()
   })
 })
