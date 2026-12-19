@@ -80,11 +80,13 @@ main {
 }
 
 main[hidden] {
-  display: none;
+  display: none !important;
 }
 
 #error,
-#resting {
+#resting,
+#quit-confirm,
+#quit-blocked {
   display: flex;
   flex-direction: column;
   align-items: center;

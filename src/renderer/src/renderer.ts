@@ -90,6 +90,8 @@ function init(): void {
       moveFocus(-1)
     } else if (event.key === 'Escape' && !byId('panel').hidden) {
       void window.launcher.action('togglePanel')
+    } else if (event.key === 'Escape' && shownQuitPrompt !== null) {
+      void window.launcher.action('cancelQuit')
     }
   })
 
