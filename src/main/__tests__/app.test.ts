@@ -454,7 +454,7 @@ describe('createWindow', () => {
   ): Promise<unknown> {
     mocks.contentEvents.emit(
       'will-navigate',
-      { preventDefault: vi.fn() },
+      { preventDefault: vi.fn(), isMainFrame: true },
       'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
     )
     return vi.mocked(poe2Launch).mock.calls.at(-1)![2](candidates)

@@ -310,7 +310,9 @@ describe('poe2Launch', () => {
 
   function setPrefixes(...ids: string[]): void {
     vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/home/deck/.local/share/Steam/steamapps/compatdata/999')
-    vi.mocked(fs.promises.readdir).mockImplementation(async (root) => {
+    const readdir: (root: fs.PathLike, options: { withFileTypes: true }) => Promise<fs.Dirent[]> =
+      fs.promises.readdir
+    vi.mocked(readdir).mockImplementation(async (root) => {
       if (root !== compatdata) throw missing
       return ids.map((name) => ({
         name,
