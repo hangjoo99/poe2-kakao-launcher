@@ -4,7 +4,12 @@ import * as fs from 'fs'
 import { spawn, type ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { download, CancelError } from 'electron-dl'
-import { isLaunchActive, onGameRunningChange, poe2Launch } from '../poe2launch'
+import {
+  isLaunchActive,
+  onGameRunningChange,
+  poe2Launch as launchGame,
+  type ChooseInstall
+} from '../poe2launch'
 import type { PreferredClient } from '../settings'
 
 vi.mock('electron', () => ({
@@ -35,6 +40,14 @@ const executable = 'C:\\Fake Games\\Path of Exile2\\PathOfExile_x64_KG.exe'
 const launchUrl = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7Cfake%20token%7CfakeUser'
 const win = {} as BrowserWindow
 const missing = Object.assign(new Error('Not found'), { code: 'ENOENT' })
+const compatdata = 'Z:\\home\\deck\\.local\\share\\Steam\\steamapps\\compatdata'
+const otherInstall = `${compatdata}\\123\\pfx\\drive_c\\Kakaogames\\Path of Exile2`
+const otherExe = `${otherInstall}\\PathOfExile_x64_KG.exe`
+const chooseInstall = vi.fn<ChooseInstall>()
+
+function poe2Launch(window: BrowserWindow, url: string): Promise<void> {
+  return launchGame(window, url, chooseInstall)
+}
 
 function setPreference(preferredClient: PreferredClient): void {
   vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ preferredClient }))
@@ -52,6 +65,8 @@ describe('poe2Launch', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', undefined)
+    chooseInstall.mockResolvedValue({ kind: 'cancel' })
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.mocked(app.getPath).mockReturnValue('C:\\Fake App Data')
@@ -69,6 +84,7 @@ describe('poe2Launch', () => {
 
   afterEach(() => {
     child.emit('exit', 0, null)
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -188,24 +204,23 @@ describe('poe2Launch', () => {
 
   it('treats a cancelled download as cancellation and permits another request', async () => {
     setExistingFiles()
-    vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 1, checkboxChecked: false })
+    chooseInstall.mockResolvedValueOnce({ kind: 'setup' })
     vi.mocked(download).mockRejectedValueOnce(new CancelError())
 
     await poe2Launch(win, launchUrl)
 
     expect(download).toHaveBeenCalledOnce()
-    expect(dialog.showMessageBox).toHaveBeenCalledOnce()
+    expect(dialog.showMessageBox).not.toHaveBeenCalled()
     expect(fs.promises.readdir).not.toHaveBeenCalledWith('Z:\\', expect.anything())
     expect(spawn).not.toHaveBeenCalled()
     expect(isLaunchActive()).toBe(false)
-    vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 2, checkboxChecked: false })
     await poe2Launch(win, launchUrl)
-    expect(dialog.showMessageBox).toHaveBeenCalledTimes(2)
+    expect(chooseInstall).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the request locked while the installer runs and permits retry when it exits', async () => {
     setExistingFiles()
-    vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 1, checkboxChecked: false })
+    chooseInstall.mockResolvedValueOnce({ kind: 'setup' })
     let installerReady!: () => void
     const installerStarted = new Promise<void>((resolve) => (installerReady = resolve))
     vi.mocked(spawn).mockImplementationOnce(() => {
@@ -225,7 +240,7 @@ describe('poe2Launch', () => {
     child.emit('exit', 1, null)
     await launch
 
-    expect(dialog.showMessageBox).toHaveBeenCalledTimes(2)
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce()
     expect(dialog.showMessageBox).toHaveBeenLastCalledWith(
       win,
       expect.objectContaining({ type: 'info' })
@@ -235,7 +250,7 @@ describe('poe2Launch', () => {
 
   it('reports installer spawn failures separately from cancellation', async () => {
     setExistingFiles()
-    vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 1, checkboxChecked: false })
+    chooseInstall.mockResolvedValueOnce({ kind: 'setup' })
     vi.mocked(spawn).mockImplementationOnce(() => {
       queueMicrotask(() => child.emit('error', new Error('installer spawn failed')))
       return child as ChildProcess
@@ -243,7 +258,7 @@ describe('poe2Launch', () => {
 
     await poe2Launch(win, launchUrl)
 
-    expect(dialog.showMessageBox).toHaveBeenCalledTimes(2)
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce()
     expect(dialog.showMessageBox).toHaveBeenLastCalledWith(
       win,
       expect.objectContaining({ type: 'error', message: expect.stringContaining('설치 프로그램') })
@@ -291,5 +306,122 @@ describe('poe2Launch', () => {
       cwd: detected,
       stdio: 'ignore'
     })
+  })
+
+  function setPrefixes(...ids: string[]): void {
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/home/deck/.local/share/Steam/steamapps/compatdata/999')
+    vi.mocked(fs.promises.readdir).mockImplementation(async (root) => {
+      if (root !== compatdata) throw missing
+      return ids.map((name) => ({
+        name,
+        isDirectory: (): boolean => true
+      })) as unknown as fs.Dirent[]
+    })
+  }
+
+  it('offers setup/manual/cancel without scanning other prefixes when Steam env is missing', async () => {
+    setExistingFiles(otherExe)
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([])
+    expect(fs.promises.readdir).not.toHaveBeenCalledWith(compatdata, expect.anything())
+    expect(spawn).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled()
+    expect(isLaunchActive()).toBe(false)
+  })
+
+  it('uses a verified local installation without offering other installs', async () => {
+    setPreference('kakao')
+    setPrefixes('123', '999')
+    setExistingFiles(executable, otherExe)
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).not.toHaveBeenCalled()
+    expect(spawn).toHaveBeenCalledWith(executable, expect.anything(), expect.anything())
+  })
+
+  it('offers no candidates when the sibling directory cannot be read', async () => {
+    setExistingFiles()
+    setPrefixes()
+    vi.mocked(fs.promises.readdir).mockRejectedValue(Object.assign(new Error(), { code: 'EACCES' }))
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([])
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('offers only verified executable matches in sibling prefixes, not the current item', async () => {
+    setPrefixes('123', '456', '789', '999', 'not-a-steam-item')
+    const second = `${compatdata}\\456\\pfx\\drive_c\\Daum Games\\Path of Exile2`
+    setExistingFiles(
+      otherExe,
+      `${second}\\PathOfExile_x64_KG.exe`,
+      `${compatdata}\\999\\pfx\\drive_c\\Kakaogames\\Path of Exile2\\PathOfExile_x64_KG.exe`
+    )
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([
+      {
+        installPath: otherInstall,
+        steamItem: '123',
+        displayPath: 'C:\\Kakaogames\\Path of Exile2'
+      },
+      { installPath: second, steamItem: '456', displayPath: 'C:\\Daum Games\\Path of Exile2' }
+    ])
+    expect(spawn).not.toHaveBeenCalled()
+    expect(fs.promises.writeFile).not.toHaveBeenCalled()
+  })
+
+  it('uses an explicitly picked sibling installation and revalidates its cache on retry', async () => {
+    setPreference('kakao')
+    setPrefixes('123')
+    setExistingFiles(otherExe)
+    chooseInstall.mockImplementationOnce(async (candidates) => ({
+      kind: 'candidate',
+      installPath: candidates[0].installPath
+    }))
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([
+      { installPath: otherInstall, steamItem: '123', displayPath: 'C:\\Kakaogames\\Path of Exile2' }
+    ])
+    expect(fs.promises.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining('poe2-install-path.json'),
+      JSON.stringify({ installPath: otherInstall }, null, 2)
+    )
+    expect(spawn).toHaveBeenCalledWith(otherExe, expect.anything(), expect.anything())
+    child.emit('exit', 0, null)
+    vi.mocked(fs.promises.readFile).mockResolvedValue(JSON.stringify({ installPath: otherInstall }))
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledOnce()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    child.emit('exit', 0, null)
+    setExistingFiles()
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenLastCalledWith([])
+    expect(spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not cache or launch a candidate whose executable disappeared while picking', async () => {
+    setPrefixes('123')
+    setExistingFiles(otherExe)
+    chooseInstall.mockImplementationOnce(async (candidates) => {
+      setExistingFiles()
+      return { kind: 'candidate', installPath: candidates[0].installPath }
+    })
+    await poe2Launch(win, launchUrl)
+    expect(fs.promises.writeFile).not.toHaveBeenCalled()
+    expect(spawn).not.toHaveBeenCalled()
+    expect(dialog.showMessageBox).toHaveBeenCalledWith(
+      win,
+      expect.objectContaining({ type: 'error' })
+    )
+    expect(isLaunchActive()).toBe(false)
+  })
+
+  it('opens the native file picker only when advanced manual selection is chosen', async () => {
+    setExistingFiles()
+    chooseInstall.mockResolvedValueOnce({ kind: 'manual' })
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await poe2Launch(win, launchUrl)
+    expect(dialog.showOpenDialog).toHaveBeenCalledOnce()
+    expect(download).not.toHaveBeenCalled()
+    expect(spawn).not.toHaveBeenCalled()
   })
 })

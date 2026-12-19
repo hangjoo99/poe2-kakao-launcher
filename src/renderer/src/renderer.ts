@@ -6,18 +6,50 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 let shownQuitPrompt: LauncherState['quitPrompt'] = null
+let shownInstallPromptId: string | undefined
+
+function renderInstallPicker(rows: LauncherState['installPrompt']): void {
+  byId('install-picker').hidden = rows === null
+  const promptId = rows?.[0].id
+  if (promptId === shownInstallPromptId) return
+  shownInstallPromptId = promptId
+  const choices = byId('install-choices')
+  choices.replaceChildren()
+  if (!rows) return
+  let safeButton: HTMLButtonElement | undefined
+  for (const row of rows) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.installChoice = row.id
+    button.textContent = row.label
+    if (row.detail) {
+      const detail = document.createElement('span')
+      detail.className = 'hint'
+      detail.textContent = row.detail
+      button.append(detail)
+    }
+    choices.append(button)
+    if (row.safe) safeButton = button
+  }
+  safeButton?.focus()
+}
 
 function render(state: LauncherState): void {
   byId('update').hidden = !(state.updateAvailable && state.updateReady)
   byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
 
-  const prompting = state.quitPrompt !== null
-  byId('panel').hidden = !state.panelOpen
+  const picking = state.installPrompt !== null
+  const prompting = state.quitPrompt !== null || picking
+  document.querySelectorAll<HTMLButtonElement>('#toolbar button').forEach((button) => {
+    button.disabled = picking
+  })
+  byId('panel').hidden = picking || !state.panelOpen
   byId('resting').hidden = state.panelOpen || prompting || !state.resting
   byId('error').hidden = state.panelOpen || prompting || state.resting || state.error === null
   byId('quit-confirm').hidden = state.quitPrompt !== 'confirm'
   byId('quit-blocked').hidden = state.quitPrompt !== 'blocked'
+  renderInstallPicker(state.installPrompt)
   if (state.error) {
     byId('error-title').textContent =
       state.error.kind === 'crash' ? '페이지가 응답하지 않습니다' : '페이지를 불러오지 못했습니다'
@@ -56,7 +88,9 @@ function onGamepad(command: GamepadCommand): void {
     else void window.launcher.gamepad('focusToolbar')
   } else if (command === 'activate') {
     if (document.hasFocus() && document.activeElement instanceof HTMLButtonElement) {
-      document.activeElement.click()
+      const id = document.activeElement.dataset.installChoice
+      if (id) void window.launcher.gamepad('selectInstall', id)
+      else document.activeElement.click()
     }
   } else {
     void window.launcher.gamepad(command)
@@ -73,7 +107,9 @@ function init(): void {
   document.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest('button')
     if (!target) return
-    if (target.dataset.client) {
+    if (target.dataset.installChoice) {
+      void window.launcher.action('selectInstall', target.dataset.installChoice)
+    } else if (target.dataset.client) {
       void window.launcher.action('setPreferredClient', target.dataset.client)
     } else if (target.dataset.action) {
       void window.launcher.action(target.dataset.action)
@@ -88,6 +124,8 @@ function init(): void {
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
       event.preventDefault()
       moveFocus(-1)
+    } else if (event.key === 'Escape' && shownInstallPromptId !== undefined) {
+      void window.launcher.action('back')
     } else if (event.key === 'Escape' && !byId('panel').hidden) {
       void window.launcher.action('togglePanel')
     } else if (event.key === 'Escape' && shownQuitPrompt !== null) {

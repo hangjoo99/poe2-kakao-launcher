@@ -118,6 +118,12 @@
         <button type="button" data-action="cancelQuit" data-default>확인</button>
       </div>
     </main>
+    <main id="install-picker" hidden>
+      <h2>게임 설치 경로 선택</h2>
+      <p class="hint">게임 설치 경로를 찾지 못했어요. 실행할 경로를 선택해 주세요.</p>
+      <p class="hint">십자키 / 방향키: 이동 · A / Enter: 선택 · B / Esc: 취소</p>
+      <div id="install-choices" class="install-choices"></div>
+    </main>
 
     <script type="module" src="./src/renderer.ts"></script>
   </body>

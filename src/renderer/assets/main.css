@@ -55,7 +55,8 @@ button:hover {
   border-color: var(--accent);
 }
 
-button:focus-visible {
+button:focus-visible,
+#install-picker button:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
@@ -107,6 +108,31 @@ section {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.install-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 620px;
+  margin: 20px auto;
+}
+
+.install-choices button {
+  min-height: 48px;
+  padding: 10px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.install-choices .hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+#install-picker {
+  text-align: center;
 }
 
 .hint {

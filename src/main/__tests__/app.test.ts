@@ -257,7 +257,7 @@ describe('createWindow', () => {
     mocks.contentEvents.emit('will-navigate', { preventDefault }, url)
 
     expect(preventDefault).toHaveBeenCalledOnce()
-    expect(poe2Launch).toHaveBeenCalledExactlyOnceWith(mocks.window, url)
+    expect(poe2Launch).toHaveBeenCalledExactlyOnceWith(mocks.window, url, expect.any(Function))
   })
 
   it.each([
@@ -441,6 +441,98 @@ describe('createWindow', () => {
   it('ignores unknown toolbar actions', () => {
     action('bogus')
     expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+  })
+
+  function openPicker(
+    candidates = [
+      {
+        installPath: 'Z:\\compatdata\\123\\pfx\\drive_c\\Kakaogames\\Path of Exile2',
+        steamItem: '123',
+        displayPath: 'C:\\Kakaogames\\Path of Exile2'
+      }
+    ]
+  ): Promise<unknown> {
+    mocks.contentEvents.emit(
+      'will-navigate',
+      { preventDefault: vi.fn() },
+      'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
+    )
+    return vi.mocked(poe2Launch).mock.calls.at(-1)![2](candidates)
+  }
+
+  it('hides the remote site and accepts only a current main-issued candidate id', async () => {
+    action('selectInstall', 'C:\\arbitrary')
+    expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+    const selection = openPicker()
+    const rows = lastState().installPrompt!
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toMatchObject({
+      label: 'C:\\Kakaogames\\Path of Exile2',
+      detail: expect.stringContaining('다른 Steam 항목에 설치됨 · 동작 미확인')
+    })
+    expect(rows[0]).not.toHaveProperty('installPath')
+    expect(rows.at(-1)).toMatchObject({ label: '취소', safe: true })
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(false)
+    expect(mocks.window.webContents.focus).toHaveBeenCalledOnce()
+    action('selectInstall', 'C:\\arbitrary')
+    mocks.contentEvents.emit(
+      'before-input-event',
+      { preventDefault: vi.fn() },
+      { type: 'keyDown', key: 'BrowserBack' }
+    )
+    expect(lastState().installPrompt).not.toBeNull()
+    action('selectInstall', rows[0].id)
+    await expect(selection).resolves.toEqual({
+      kind: 'candidate',
+      installPath: 'Z:\\compatdata\\123\\pfx\\drive_c\\Kakaogames\\Path of Exile2'
+    })
+    expect(lastState().installPrompt).toBeNull()
+    expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
+
+    const next = openPicker([])
+    expect(lastState().installPrompt).toHaveLength(3)
+    action('selectInstall', rows[0].id)
+    expect(lastState().installPrompt).not.toBeNull()
+    action('selectInstall', lastState().installPrompt!.at(-1)!.id)
+    await expect(next).resolves.toEqual({ kind: 'cancel' })
+  })
+
+  it('only accepts picker gamepad input when focused and from the allow-list', async () => {
+    const selection = openPicker()
+    const candidateId = lastState().installPrompt![0].id
+    const gamepadWithValue = (name: string, value: unknown): void => {
+      mocks.ipcHandlers.get('launcher:gamepad')!({}, name, value)
+    }
+    gamepadWithValue('selectInstall', 'invalid')
+    gamepad('installUpdate')
+    gamepad('home')
+    expect(lastState().installPrompt).not.toBeNull()
+    mocks.BrowserWindow.getFocusedWindow.mockReturnValue(null)
+    gamepadWithValue('selectInstall', candidateId)
+    gamepad('back')
+    expect(lastState().installPrompt).not.toBeNull()
+    mocks.BrowserWindow.getFocusedWindow.mockReturnValue(mocks.window)
+    gamepad('back')
+    await expect(selection).resolves.toEqual({ kind: 'cancel' })
+    expect(mocks.content.goBack).not.toHaveBeenCalled()
+
+    const next = openPicker()
+    gamepadWithValue('selectInstall', lastState().installPrompt![0].id)
+    await expect(next).resolves.toMatchObject({ kind: 'candidate' })
+  })
+
+  it('resolves the empty picker setup and manual choices and cancels on window close', async () => {
+    const setup = openPicker([])
+    action('selectInstall', lastState().installPrompt![0].id)
+    await expect(setup).resolves.toEqual({ kind: 'setup' })
+
+    const manual = openPicker([])
+    action('selectInstall', lastState().installPrompt![1].id)
+    await expect(manual).resolves.toEqual({ kind: 'manual' })
+
+    const pending = openPicker([])
+    mocks.windowEvents.emit('closed')
+    await expect(pending).resolves.toEqual({ kind: 'cancel' })
   })
 
   it('quits only after confirmation and lets any other control cancel the prompt', () => {

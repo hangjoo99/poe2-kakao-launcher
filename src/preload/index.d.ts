@@ -1,5 +1,12 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 
+export interface InstallPromptRow {
+  id: string
+  label: string
+  detail?: string
+  safe?: boolean
+}
+
 export interface LauncherState {
   preferredClient: 'kakao' | 'global' | 'ask'
   panelOpen: boolean
@@ -10,11 +17,12 @@ export interface LauncherState {
   resting: boolean
   gameRunning: boolean
   quitPrompt: 'confirm' | 'blocked' | null
+  installPrompt: InstallPromptRow[] | null
 }
 
 export interface LauncherAPI {
   action: (name: string, value?: unknown) => Promise<void>
-  gamepad: (name: string) => Promise<void>
+  gamepad: (name: string, value?: unknown) => Promise<void>
   getState: () => Promise<LauncherState>
   onState: (callback: (state: LauncherState) => void) => void
 }

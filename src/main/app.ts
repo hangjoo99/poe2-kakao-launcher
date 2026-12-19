@@ -1,8 +1,15 @@
 import { app, BrowserWindow, WebContentsView, dialog, ipcMain } from 'electron'
 import { join } from 'path'
+import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { onGameRunningChange, poe2Launch } from './poe2launch'
+import {
+  onGameRunningChange,
+  poe2Launch,
+  type ChooseInstall,
+  type InstallChoice
+} from './poe2launch'
+import type { InstallPromptRow } from '../preload/index.d'
 import type { UpdaterHandlers } from './updater'
 import { loadSettings, updateSettings, type PreferredClient, type Settings } from './settings'
 import {
@@ -30,6 +37,7 @@ export interface LauncherState {
   resting: boolean
   gameRunning: boolean
   quitPrompt: 'confirm' | 'blocked' | null
+  installPrompt: InstallPromptRow[] | null
 }
 
 export type ToolbarAction =
@@ -42,6 +50,7 @@ export type ToolbarAction =
   | 'quit'
   | 'confirmQuit'
   | 'cancelQuit'
+  | 'selectInstall'
 
 const QUIT_ACTIONS: readonly ToolbarAction[] = ['quit', 'confirmQuit', 'cancelQuit']
 
@@ -55,12 +64,19 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'setPreferredClient',
   'installUpdate',
   'closePopup',
+  'selectInstall',
   ...QUIT_ACTIONS
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
 
-const GAMEPAD_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'reload', 'focusToolbar']
+const GAMEPAD_ACTIONS: readonly ToolbarAction[] = [
+  'back',
+  'home',
+  'reload',
+  'focusToolbar',
+  'selectInstall'
+]
 
 export interface WindowOptions {
   updater?: UpdaterHandlers
@@ -92,8 +108,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     popupOpen: false,
     resting: false,
     gameRunning: false,
-    quitPrompt: null
+    quitPrompt: null,
+    installPrompt: null
   }
+  let pendingInstall: {
+    choices: Map<string, InstallChoice>
+    resolve: (choice: InstallChoice) => void
+  } | null = null
   let retryUrl: string | null = null
   // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
   const popups: BrowserWindow[] = []
@@ -139,7 +160,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (mainWindow.isDestroyed() || web.isDestroyed()) return
     state.popupOpen = popups.length > 0
     content.setVisible(
-      !state.panelOpen && state.error === null && !state.resting && state.quitPrompt === null
+      !state.panelOpen &&
+        state.error === null &&
+        !state.resting &&
+        state.quitPrompt === null &&
+        state.installPrompt === null
     )
     mainWindow.webContents.send('launcher:state', state)
   }
@@ -155,6 +180,53 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     while (closeTopPopup()) {
       // 모든 팝업을 닫는다.
     }
+  }
+
+  const finishInstallPicker = (choice: InstallChoice): void => {
+    if (!pendingInstall) return
+    const { resolve } = pendingInstall
+    pendingInstall = null
+    state.installPrompt = null
+    publish()
+    resolve(choice)
+  }
+
+  const chooseInstall: ChooseInstall = (candidates) => {
+    if (mainWindow.isDestroyed()) return Promise.resolve({ kind: 'cancel' })
+    const choices = new Map<string, InstallChoice>()
+    const row = (
+      choice: InstallChoice,
+      display: Omit<InstallPromptRow, 'id'>
+    ): InstallPromptRow => {
+      const id = randomUUID()
+      choices.set(id, choice)
+      return { id, ...display }
+    }
+    return new Promise((resolve) => {
+      pendingInstall = { choices, resolve }
+      state.panelOpen = false
+      state.quitPrompt = null
+      state.installPrompt = [
+        ...candidates.map((candidate) =>
+          row(
+            { kind: 'candidate', installPath: candidate.installPath },
+            {
+              label: candidate.displayPath,
+              detail: `Steam ${candidate.steamItem} · 다른 Steam 항목에 설치됨 · 동작 미확인`
+            }
+          )
+        ),
+        row(
+          { kind: 'setup' },
+          { label: '공식 게임 설치 프로그램 실행', detail: '이 Steam 항목에 설치' }
+        ),
+        row({ kind: 'manual' }, { label: '실행 파일 직접 선택 (고급)' }),
+        row({ kind: 'cancel' }, { label: '취소', safe: true })
+      ]
+      closeAllPopups()
+      publish()
+      mainWindow.webContents.focus()
+    })
   }
 
   const load = (url: string): void => {
@@ -176,6 +248,15 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const launchBusy = (): boolean => state.gameRunning || (options.isLaunchBusy?.() ?? false)
 
   const runAction = (action: ToolbarAction, value?: unknown): void => {
+    if (pendingInstall) {
+      if (action === 'back') finishInstallPicker({ kind: 'cancel' })
+      else if (action === 'selectInstall' && typeof value === 'string') {
+        const choice = pendingInstall.choices.get(value)
+        if (choice) finishInstallPicker(choice)
+      } else if (action === 'focusToolbar') mainWindow.webContents.focus()
+      return
+    }
+    if (action === 'selectInstall') return
     // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다.
     if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
       state.quitPrompt = null
@@ -271,10 +352,14 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     return state
   })
   // 게임패드는 게임과 같이 쓰므로, 게임이 돌거나 런처 창이 앞에 없을 때 누른 버튼은 무시한다.
-  mainWindow.webContents.ipc.handle('launcher:gamepad', (_event, action: unknown) => {
-    if (state.gameRunning || BrowserWindow.getFocusedWindow() === null) return
-    if (GAMEPAD_ACTIONS.includes(action as ToolbarAction)) runAction(action as ToolbarAction)
-  })
+  mainWindow.webContents.ipc.handle(
+    'launcher:gamepad',
+    (_event, action: unknown, value: unknown) => {
+      if (state.gameRunning || BrowserWindow.getFocusedWindow() === null) return
+      if (GAMEPAD_ACTIONS.includes(action as ToolbarAction))
+        runAction(action as ToolbarAction, value)
+    }
+  )
 
   const onInput = (event: Electron.Event, input: Electron.Input): void => {
     if (isZoomShortcut(input)) {
@@ -287,7 +372,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       runAction(action)
     }
   }
-  web.on('before-input-event', onInput)
+  web.on('before-input-event', (event, input) => {
+    if (!pendingInstall) onInput(event, input)
+  })
   mainWindow.webContents.on('before-input-event', onInput)
   // Ctrl+휠 등으로 배율이 바뀌면 모바일 레이아웃으로 넘어갈 수 있어 다시 90%로 되돌린다.
   web.on('zoom-changed', () => web.setZoomFactor(ZOOM_FACTOR))
@@ -351,6 +438,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
 
   mainWindow.on('closed', () => {
+    finishInstallPicker({ kind: 'cancel' })
     stopWatchingGame()
     if (!web.isDestroyed()) web.close()
   })
@@ -378,7 +466,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       // Origin Event Cancel
       event.preventDefault()
 
-      void poe2Launch(mainWindow, url)
+      void poe2Launch(mainWindow, url, chooseInstall)
     }
   })
 
