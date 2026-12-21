@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, WebContentsView, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -109,6 +109,9 @@ function saveSettings(patch: Partial<Omit<Settings, 'schemaVersion'>>): void {
 }
 
 export function createWindow(options: WindowOptions = {}): WindowController {
+  // Proton이 어두운 시스템 테마를 알려주면 카카오 로그인 페이지의 다크 스타일이 일부만 적용돼
+  // 저장된 계정 이름이 배경과 같은 색으로 보일 수 있다. 사이트는 항상 밝은 테마로 보여 준다.
+  nativeTheme.themeSource = 'light'
   const settings = loadSettings()
   const state: LauncherState = {
     preferredClient: settings.preferredClient,

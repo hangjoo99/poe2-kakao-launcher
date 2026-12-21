@@ -89,6 +89,7 @@ const mocks = vi.hoisted(() => {
       quit: vi.fn()
     },
     ipcMain: { on: vi.fn() },
+    nativeTheme: { themeSource: 'system' },
     electronApp: { setAppUserModelId: vi.fn() },
     optimizer: { watchWindowShortcuts: vi.fn() },
     updater: {
@@ -106,7 +107,8 @@ vi.mock('electron', () => ({
   WebContentsView: mocks.WebContentsView,
   dialog: mocks.dialog,
   ipcMain: mocks.ipcMain,
-  shell: mocks.shell
+  shell: mocks.shell,
+  nativeTheme: mocks.nativeTheme
 }))
 
 vi.mock('@electron-toolkit/utils', () => ({
@@ -255,6 +257,10 @@ describe('createWindow', () => {
     })
     expect(mocks.content.loadURL).toHaveBeenCalledWith(HOME_URL)
     expect(mocks.window.loadFile).toHaveBeenCalledOnce()
+  })
+
+  it('shows the official site in the light theme regardless of the system theme', () => {
+    expect(mocks.nativeTheme.themeSource).toBe('light')
   })
 
   it('prevents Kakao starter navigation and forwards the original URL to poe2Launch', () => {
