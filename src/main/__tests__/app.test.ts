@@ -692,7 +692,8 @@ describe('update status', () => {
       version: '0.2.0'
     })
     emit('update-downloaded', { version: '0.2.0' })
-    expect(lastState().update).toEqual({ phase: 'ready', version: '0.2.0' })
+    expect(lastState().update).toMatchObject({ phase: 'ready', version: '0.2.0', lastOk: true })
+    expect(lastState().update.checkedAt).toBeTypeOf('number')
     expect(lastState().updateReady).toBe(true)
   })
 

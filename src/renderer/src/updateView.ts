@@ -4,6 +4,8 @@ export type UpdateTone = 'quiet' | 'active' | 'ready' | 'warn'
 
 export interface UpdateView {
   label: string
+  // 마지막 확인 시각과 결과. 설정 화면과 박스 툴팁에 쓴다.
+  detail: string
   tone: UpdateTone
   // 내려받는 중일 때만 0~100, 아니면 null
   progress: number | null
@@ -16,10 +18,33 @@ export interface UpdateView {
 
 const plain = (version: string | undefined): string => (version ?? '').replace(/^v/i, '')
 
-export function describeUpdate(update: LauncherState['update'], appVersion: string): UpdateView {
+const FAILURE_LABEL = {
+  network: '인터넷에 연결되지 않아 확인하지 못했어요',
+  server: '업데이트 서버가 응답하지 않아요. 잠시 후 다시 확인해요',
+  other: '업데이트를 확인하지 못했어요'
+} as const
+
+function defaultTime(at: number): string {
+  return new Date(at).toLocaleTimeString('ko-KR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+}
+
+export function describeUpdate(
+  update: LauncherState['update'],
+  appVersion: string,
+  formatTime: (at: number) => string = defaultTime
+): UpdateView {
   const current = `v${plain(appVersion)}`
   const next = update.version ? `v${plain(update.version)}` : '새 버전'
+  const detail =
+    update.checkedAt === undefined
+      ? '아직 확인하지 않았어요'
+      : `마지막 확인 ${formatTime(update.checkedAt)} · ${update.lastOk ? '성공' : '실패'}`
   const base = {
+    detail,
     progress: null,
     action: 'checkUpdate' as const,
     actionLabel: '업데이트 확인',
@@ -65,8 +90,9 @@ export function describeUpdate(update: LauncherState['update'], appVersion: stri
     case 'error':
       return {
         ...base,
-        label: '업데이트 확인에 실패했어요',
-        tone: 'warn',
+        label: FAILURE_LABEL[update.reason ?? 'other'],
+        // 시작할 때 자동으로 확인하다 실패한 경우는 흐리게, 직접 누른 확인이 실패한 경우만 붉게 보여 준다.
+        tone: update.manual ? 'warn' : 'quiet',
         actionLabel: '다시 확인'
       }
   }

@@ -28,7 +28,11 @@ describe('describeUpdate', () => {
     })
     expect(
       describeUpdate({ phase: 'downloading', version: '0.2.0', percent: 42 }, '0.1.14')
-    ).toMatchObject({ label: '새 버전 v0.2.0 · 42% 내려받는 중', progress: 42, actionDisabled: true })
+    ).toMatchObject({
+      label: '새 버전 v0.2.0 · 42% 내려받는 중',
+      progress: 42,
+      actionDisabled: true
+    })
   })
 
   it('clamps a stray progress value into 0-100', () => {
@@ -47,14 +51,40 @@ describe('describeUpdate', () => {
     })
   })
 
-  it('offers a retry after a failed check', () => {
-    expect(describeUpdate({ phase: 'error' }, '0.1.14')).toMatchObject({
-      label: '업데이트 확인에 실패했어요',
-      tone: 'warn',
+  it('explains a failed check by cause and offers a retry', () => {
+    const failed = (reason: 'network' | 'server' | 'other', manual: boolean) =>
+      describeUpdate({ phase: 'error', reason, manual }, '0.1.14')
+    expect(failed('network', true)).toMatchObject({
+      label: '인터넷에 연결되지 않아 확인하지 못했어요',
       action: 'checkUpdate',
       actionLabel: '다시 확인',
       actionDisabled: false
     })
+    expect(failed('server', true).label).toBe(
+      '업데이트 서버가 응답하지 않아요. 잠시 후 다시 확인해요'
+    )
+    expect(failed('other', true).label).toBe('업데이트를 확인하지 못했어요')
+    expect(describeUpdate({ phase: 'error' }, '0.1.14').label).toBe('업데이트를 확인하지 못했어요')
+  })
+
+  it('only shows a failure in the warning colour when the user pressed check', () => {
+    expect(describeUpdate({ phase: 'error', reason: 'network', manual: true }, '0.1.14').tone).toBe(
+      'warn'
+    )
+    expect(
+      describeUpdate({ phase: 'error', reason: 'network', manual: false }, '0.1.14').tone
+    ).toBe('quiet')
+  })
+
+  it('reports when the last check happened and how it ended', () => {
+    const time = (at: number): string => `t${at}`
+    expect(describeUpdate({ phase: 'idle' }, '0.1.14', time).detail).toBe('아직 확인하지 않았어요')
+    expect(
+      describeUpdate({ phase: 'latest', checkedAt: 5, lastOk: true }, '0.1.14', time).detail
+    ).toBe('마지막 확인 t5 · 성공')
+    expect(
+      describeUpdate({ phase: 'error', checkedAt: 9, lastOk: false }, '0.1.14', time).detail
+    ).toBe('마지막 확인 t9 · 실패')
   })
 
   it('keeps the check disabled when updates are off', () => {

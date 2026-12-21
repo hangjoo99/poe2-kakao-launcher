@@ -11,10 +11,18 @@ export type UpdatePhase =
   | 'error'
   | 'off'
 
+export type UpdateFailure = 'network' | 'server' | 'other'
+
 export interface UpdateStatus {
   phase: UpdatePhase
   version?: string
   percent?: number
+  // 실패했을 때만: 원인 분류와, 사용자가 직접 눌러 확인한 것인지
+  reason?: UpdateFailure
+  manual?: boolean
+  // 마지막으로 확인이 끝난 시각(ms)과 성공 여부
+  checkedAt?: number
+  lastOk?: boolean
 }
 
 export interface UpdaterHandlers {
@@ -42,6 +50,24 @@ export function parseTestFeed(value: string | undefined): string | undefined {
   }
 }
 
+// 원본 오류 문장은 사용자에게 보이지 않고 로그에만 남긴다. 화면에는 원인 분류만 쓴다.
+export function classifyUpdateError(error: unknown): UpdateFailure {
+  const detail = error as { statusCode?: unknown; code?: unknown; message?: unknown } | null
+  const text = `${String(detail?.code ?? '')} ${String(detail?.message ?? error ?? '')}`
+  if (
+    /ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_PROXY|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENETUNREACH|ENETDOWN/i.test(
+      text
+    )
+  )
+    return 'network'
+  if (
+    typeof detail?.statusCode === 'number' ||
+    /HttpError|ETIMEDOUT|ERR_TIMED_OUT|\b[45]\d\d\b/.test(text)
+  )
+    return 'server'
+  return 'other'
+}
+
 export function getAutoUpdater(): AppUpdater {
   // Using destructuring to access autoUpdater due to the CommonJS module of 'electron-updater'.
   // It is a workaround for ESM compatibility issues, see https://github.com/electron-userland/electron-builder/issues/7976.
@@ -54,9 +80,10 @@ export function createUpdaterHandlers(
   options: UpdaterOptions = {}
 ): UpdaterHandlers {
   let report: (patch: UpdateStatus) => void = () => undefined
+  let manualCheck = false
   const { feedUrl } = options
 
-  const check = (): void => {
+  const check = (manual: boolean): void => {
     const updater = getAutoUpdater()
     Promise.resolve(updater.checkForUpdates())
       .then((result) => {
@@ -65,7 +92,7 @@ export function createUpdaterHandlers(
       })
       .catch((error: unknown) => {
         log.error('update check failed', error)
-        report({ phase: 'error' })
+        report({ phase: 'error', reason: classifyUpdateError(error), manual })
       })
   }
 
@@ -100,7 +127,7 @@ export function createUpdaterHandlers(
 
       updater.on('error', (error) => {
         log.error('error', error)
-        onStatus({ phase: 'error' })
+        onStatus({ phase: 'error', reason: classifyUpdateError(error), manual: manualCheck })
       })
 
       // 사용 중 강제 재시작을 막기 위해 바로 설치하지 않는다. 사용자가 적용을 누르거나 앱을 종료할 때 설치된다.
@@ -109,8 +136,14 @@ export function createUpdaterHandlers(
         onStatus({ phase: 'ready', version: info?.version })
       })
     },
-    onReadyToShow: check,
-    checkNow: check,
+    onReadyToShow: (): void => {
+      manualCheck = false
+      check(false)
+    },
+    checkNow: (): void => {
+      manualCheck = true
+      check(true)
+    },
     install: (): void => {
       if (feedUrl) {
         log.info('Test feed: skipping the installer on purpose')

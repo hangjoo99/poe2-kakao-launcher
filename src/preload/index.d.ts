@@ -19,6 +19,10 @@ export interface LauncherState {
     phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'latest' | 'error' | 'off'
     version?: string
     percent?: number
+    reason?: 'network' | 'server' | 'other'
+    manual?: boolean
+    checkedAt?: number
+    lastOk?: boolean
   }
   popupOpen: boolean
   resting: boolean

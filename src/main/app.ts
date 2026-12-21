@@ -517,9 +517,22 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   return {
     window: mainWindow,
     setUpdateStatus: (patch: UpdateStatus): void => {
-      const keepVersion = patch.version ?? state.update.version
-      state.update = { ...patch, version: keepVersion }
-      if (patch.phase !== 'downloading') delete state.update.percent
+      const prev = state.update
+      const next: UpdateStatus = {
+        ...patch,
+        version: patch.version ?? prev.version,
+        checkedAt: prev.checkedAt,
+        lastOk: prev.lastOk
+      }
+      if (['latest', 'available', 'ready'].includes(patch.phase)) {
+        next.checkedAt = Date.now()
+        next.lastOk = true
+      } else if (patch.phase === 'error') {
+        next.checkedAt = Date.now()
+        next.lastOk = false
+      }
+      if (patch.phase !== 'downloading') delete next.percent
+      state.update = next
       state.updateReady = patch.phase === 'ready'
       publish()
     }

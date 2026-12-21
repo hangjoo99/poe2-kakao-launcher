@@ -39,6 +39,8 @@ function renderUpdate(state: LauncherState, picking: boolean): void {
   const view = describeUpdate(state.update, state.appVersion)
   byId('update').dataset.tone = view.tone
   byId('update-label').textContent = view.label
+  byId('update').title = view.detail
+  byId('update-detail').textContent = view.detail
   const bar = byId<HTMLProgressElement>('update-progress')
   bar.hidden = view.progress === null
   if (view.progress !== null) bar.value = view.progress
