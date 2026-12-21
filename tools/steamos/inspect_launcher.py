@@ -231,6 +231,22 @@ class Inspection:
         return re.sub(r"(?<!\d)7656119\d{10}(?!\d)", "[프로필]", value)
 
 
+def prerequisite_notes(tools, runtimes):
+    """설치 전 점검 안내. 이름만 보고 판단하므로 안내일 뿐 보증이 아니다."""
+    notes = []
+    if not tools:
+        notes.append(
+            "Proton 호환 도구가 발견되지 않았습니다. Steam 바로가기 속성의 호환성에서 "
+            "Proton Experimental 또는 Proton 9.0 이상을 선택하면 Steam이 설치합니다."
+        )
+    if not runtimes:
+        notes.append(
+            "Steam Linux Runtime 폴더가 발견되지 않았습니다. 호환 도구를 처음 선택하면 "
+            "Steam이 필요한 런타임을 함께 받을 수 있습니다. 설치가 끝났는지 Steam에서 확인하세요."
+        )
+    return notes
+
+
 def inspect_system(home, mountinfo, xdg_data=None):
     scan = Inspection()
     mounts = scan.read(
@@ -292,6 +308,14 @@ def inspect_system(home, mountinfo, xdg_data=None):
                 child / "compatibilitytool.vdf", "Proton 도구"
             ):
                 tools.add(scan.canonical(child, "Proton 도구"))
+
+    runtimes = set()
+    for library in libraries:
+        for child in scan.children(library / "steamapps/common", "Steam Linux Runtime"):
+            if child.name.startswith("SteamLinuxRuntime_") and scan.directory(
+                child, "Steam Linux Runtime"
+            ):
+                runtimes.add(scan.canonical(child, "Steam Linux Runtime"))
 
     profiles = set()
     for root in roots:
@@ -433,6 +457,10 @@ def inspect_system(home, mountinfo, xdg_data=None):
              "path": scan.private_path(path)}
             for path in sorted(tools)
         ],
+        "runtime_tools": [
+            {"name": path.name, "path": scan.private_path(path)} for path in sorted(runtimes)
+        ],
+        "prerequisite_notes": prerequisite_notes(tools, runtimes),
         "profiles": profile_summary,
         "cases": cases,
         "warnings": sorted(scan.errors),
@@ -460,6 +488,11 @@ def render(report):
     lines.extend(f'  {tool["kind"]}: {tool["path"]}' for tool in report["proton_tools"])
     if not report["proton_tools"]:
         lines.append("  발견되지 않음")
+    lines.append("Steam Linux Runtime (폴더 이름만 확인, 내용은 미검증):")
+    lines.extend(f'  {tool["name"]}: {tool["path"]}' for tool in report["runtime_tools"])
+    if not report["runtime_tools"]:
+        lines.append("  발견되지 않음")
+    lines.extend("사전 점검: " + note for note in report["prerequisite_notes"])
     lines.append("Steam 프로필:")
     lines.extend(f'  {p["profile"]}: 런처 관련 바로가기 {p["launcher_shortcuts"]}개'
                  for p in report["profiles"])
