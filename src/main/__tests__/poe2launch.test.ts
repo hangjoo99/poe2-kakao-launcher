@@ -371,6 +371,75 @@ describe('poe2Launch', () => {
     expect(fs.promises.writeFile).not.toHaveBeenCalled()
   })
 
+  // SD카드(또는 USB) 저장소 시뮬레이션: 실제 마운트 없이 Proton이 보는 Z: 경로 모양만 재현한다.
+  function setLibraryAt(
+    posixCompatdata: string,
+    ownItem: string,
+    entries: { name: string; symlink?: boolean }[]
+  ): string {
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', `${posixCompatdata}/${ownItem}`)
+    const root = `Z:${posixCompatdata.replaceAll('/', '\\')}`
+    const readdir: (root: fs.PathLike, options: { withFileTypes: true }) => Promise<fs.Dirent[]> =
+      fs.promises.readdir
+    vi.mocked(readdir).mockImplementation(async (dir) => {
+      if (dir !== root) throw missing
+      return entries.map(({ name, symlink }) => ({
+        name,
+        isDirectory: (): boolean => !symlink,
+        isSymbolicLink: (): boolean => symlink === true
+      })) as unknown as fs.Dirent[]
+    })
+    return root
+  }
+
+  it.each([
+    ['SD card mount point', '/run/media/mmcblk0p1/steamapps/compatdata'],
+    [
+      'SD card with a volume label containing a space',
+      '/run/media/deck/Game SD/steamapps/compatdata'
+    ]
+  ])('offers a verified sibling install on an external library: %s', async (_name, posix) => {
+    const root = setLibraryAt(posix, '999', [{ name: '123' }, { name: '999' }])
+    const install = `${root}\\123\\pfx\\drive_c\\Kakaogames\\Path of Exile2`
+    setExistingFiles(`${install}\\PathOfExile_x64_KG.exe`)
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([
+      { installPath: install, steamItem: '123', displayPath: 'C:\\Kakaogames\\Path of Exile2' }
+    ])
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('offers an install behind a symlinked prefix, as left by moving a library between drives', async () => {
+    const root = setLibraryAt('/run/media/mmcblk0p1/steamapps/compatdata', '999', [
+      { name: '123', symlink: true }
+    ])
+    const install = `${root}\\123\\pfx\\drive_c\\Kakaogames\\Path of Exile2`
+    setExistingFiles(`${install}\\PathOfExile_x64_KG.exe`)
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([
+      { installPath: install, steamItem: '123', displayPath: 'C:\\Kakaogames\\Path of Exile2' }
+    ])
+  })
+
+  it('offers no candidates, without crashing, when the SD card is unmounted', async () => {
+    setLibraryAt('/run/media/mmcblk0p1/steamapps/compatdata', '999', [])
+    vi.mocked(fs.promises.readdir).mockRejectedValue(missing)
+    setExistingFiles()
+    await poe2Launch(win, launchUrl)
+    expect(chooseInstall).toHaveBeenCalledExactlyOnceWith([])
+    expect(spawn).not.toHaveBeenCalled()
+    expect(isLaunchActive()).toBe(false)
+  })
+
+  it('reads only the launcher own compatdata folder, never other libraries', async () => {
+    const root = setLibraryAt('/home/deck/.local/share/Steam/steamapps/compatdata', '999', [])
+    setExistingFiles()
+    await poe2Launch(win, launchUrl)
+    const scanned = vi.mocked(fs.promises.readdir).mock.calls.map(([dir]) => String(dir))
+    expect(scanned.filter((dir) => dir.includes('run\\media'))).toEqual([])
+    expect(scanned).toContain(root)
+  })
+
   it('uses an explicitly picked sibling installation and revalidates its cache on retry', async () => {
     setPreference('kakao')
     setPrefixes('123')
