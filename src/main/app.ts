@@ -1,9 +1,10 @@
-import { app, BrowserWindow, WebContentsView, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, WebContentsView, dialog, ipcMain, shell } from 'electron'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { isLaunchUrl } from './launchUrl'
+import { createKeyboardOpener, isKeyboardOrigin, shouldAutoOpenKeyboard } from './keyboard'
 import {
   onGameRunningChange,
   poe2Launch,
@@ -30,6 +31,7 @@ const TOOLBAR_PRELOAD = '../preload/toolbar.cjs'
 
 export interface LauncherState {
   preferredClient: PreferredClient
+  autoKeyboard: boolean
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
@@ -52,6 +54,8 @@ export type ToolbarAction =
   | 'confirmQuit'
   | 'cancelQuit'
   | 'selectInstall'
+  | 'openKeyboard'
+  | 'setAutoKeyboard'
 
 const QUIT_ACTIONS: readonly ToolbarAction[] = ['quit', 'confirmQuit', 'cancelQuit']
 
@@ -66,6 +70,8 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'installUpdate',
   'closePopup',
   'selectInstall',
+  'openKeyboard',
+  'setAutoKeyboard',
   ...QUIT_ACTIONS
 ]
 
@@ -102,6 +108,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const settings = loadSettings()
   const state: LauncherState = {
     preferredClient: settings.preferredClient,
+    autoKeyboard: settings.autoKeyboard,
     panelOpen: false,
     error: null,
     updateReady: options.updateReady ?? false,
@@ -119,6 +126,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   let retryUrl: string | null = null
   // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
   const popups: BrowserWindow[] = []
+  const requestKeyboard = createKeyboardOpener((url) => shell.openExternal(url))
+  // 로그인·인증 페이지의 입력칸에 포커스가 가면 Steam 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
+  const onTextFocus = (event: Electron.IpcMainEvent): void => {
+    if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
+    if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
+    requestKeyboard()
+  }
 
   const mainWindow = new BrowserWindow({
     width: 1280,
@@ -315,6 +329,15 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       case 'focusToolbar':
         mainWindow.webContents.focus()
         break
+      case 'openKeyboard':
+        requestKeyboard({ force: true })
+        break
+      case 'setAutoKeyboard':
+        if (typeof value === 'boolean') {
+          state.autoKeyboard = value
+          saveSettings({ autoKeyboard: value })
+        }
+        break
       case 'togglePanel':
         state.panelOpen = !state.panelOpen
         break
@@ -402,6 +425,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 
   const trackPopup = (popup: BrowserWindow): void => {
     popups.push(popup)
+    popup.webContents.ipc.on('launcher:text-focus', onTextFocus)
     popup.webContents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown' && (input.key === 'Escape' || shortcutFor(input) === 'back')) {
         event.preventDefault()
@@ -416,6 +440,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     })
     publish()
   }
+  web.ipc.on('launcher:text-focus', onTextFocus)
   web.on('did-create-window', trackPopup)
 
   mainWindow.on('ready-to-show', () => {

@@ -7,11 +7,13 @@ export type PreferredClient = 'kakao' | 'global' | 'ask'
 export interface Settings {
   schemaVersion: 1
   preferredClient: PreferredClient
+  autoKeyboard: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   schemaVersion: 1,
-  preferredClient: 'kakao'
+  preferredClient: 'kakao',
+  autoKeyboard: true
 }
 
 const SETTINGS_FILE = 'settings.json'
@@ -25,7 +27,9 @@ function normalize(raw: unknown): Settings {
   const preferredClient = ['kakao', 'global', 'ask'].includes(source.preferredClient as string)
     ? (source.preferredClient as PreferredClient)
     : DEFAULT_SETTINGS.preferredClient
-  return { schemaVersion: 1, preferredClient }
+  const autoKeyboard =
+    typeof source.autoKeyboard === 'boolean' ? source.autoKeyboard : DEFAULT_SETTINGS.autoKeyboard
+  return { schemaVersion: 1, preferredClient, autoKeyboard }
 }
 
 export function loadSettings(): Settings {

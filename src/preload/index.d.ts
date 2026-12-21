@@ -9,6 +9,7 @@ export interface InstallPromptRow {
 
 export interface LauncherState {
   preferredClient: 'kakao' | 'global' | 'ask'
+  autoKeyboard: boolean
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean

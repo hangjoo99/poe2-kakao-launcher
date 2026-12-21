@@ -21,6 +21,9 @@
         창 닫기
       </button>
       <span class="spacer"></span>
+      <button type="button" data-action="openKeyboard" id="keyboard" title="Steam 키보드 열기">
+        ⌨ 키보드
+      </button>
       <button type="button" data-action="installUpdate" id="update" class="accent" hidden>
         업데이트 적용
       </button>
@@ -41,10 +44,21 @@
         </p>
       </section>
       <section>
+        <h2>입력칸 키보드</h2>
+        <div class="choices" role="radiogroup" aria-label="입력칸 키보드">
+          <button type="button" data-auto-keyboard="on" role="radio">자동으로 열기 (기본)</button>
+          <button type="button" data-auto-keyboard="off" role="radio">직접 열기</button>
+        </div>
+        <p class="hint">
+          게임 모드에서 로그인이나 인증번호 입력칸을 누르면 Steam 키보드가 열려요. 안 열리면 툴바의
+          ⌨ 키보드를 누르거나 STEAM + X를 누르세요.
+        </p>
+      </section>
+      <section>
         <h2>게임패드 조작</h2>
         <p class="hint">
           스팀덱 버튼으로 바로 조작할 수 있어요. 게임이 실행 중이거나 런처 창이 앞에 없으면 반응하지
-          않아요. 사이트 안의 버튼은 트랙패드나 터치로, 글자 입력은 STEAM + X 키보드로 해 주세요.
+          않아요. 사이트 안의 버튼은 트랙패드나 터치로 눌러 주세요.
         </p>
         <table>
           <tr>
@@ -111,8 +125,8 @@
     <main id="quit-blocked" hidden>
       <h2>지금은 런처를 종료할 수 없어요</h2>
       <p class="hint">
-        게임 실행이나 게임 설치가 진행 중이에요. 런처를 끄면 게임이나 설치가 같이 멈출 수 있어서 막아
-        두었어요. 게임을 끄거나 설치가 끝난 다음 다시 눌러 주세요.
+        게임 실행이나 게임 설치가 진행 중이에요. 런처를 끄면 게임이나 설치가 같이 멈출 수 있어서
+        막아 두었어요. 게임을 끄거나 설치가 끝난 다음 다시 눌러 주세요.
       </p>
       <div class="choices">
         <button type="button" data-action="cancelQuit" data-default>확인</button>

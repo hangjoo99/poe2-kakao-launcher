@@ -56,6 +56,13 @@ function render(state: LauncherState): void {
     byId('error-detail').textContent = state.error.description
   }
 
+  document.querySelectorAll<HTMLButtonElement>('[data-auto-keyboard]').forEach((button) => {
+    button.setAttribute(
+      'aria-checked',
+      String((button.dataset.autoKeyboard === 'on') === state.autoKeyboard)
+    )
+  })
+
   document.querySelectorAll<HTMLButtonElement>('[data-client]').forEach((button) => {
     button.setAttribute('aria-checked', String(button.dataset.client === state.preferredClient))
   })
@@ -109,6 +116,8 @@ function init(): void {
     if (!target) return
     if (target.dataset.installChoice) {
       void window.launcher.action('selectInstall', target.dataset.installChoice)
+    } else if (target.dataset.autoKeyboard) {
+      void window.launcher.action('setAutoKeyboard', target.dataset.autoKeyboard === 'on')
     } else if (target.dataset.client) {
       void window.launcher.action('setPreferredClient', target.dataset.client)
     } else if (target.dataset.action) {

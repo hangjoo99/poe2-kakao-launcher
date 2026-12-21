@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
 import { initializeApp, createWindow, TOOLBAR_HEIGHT, type LauncherState } from '../app'
 import { createUpdaterHandlers } from '../updater'
@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
   }
   const content = {
     on: contentEvents.on,
+    ipc: { on: vi.fn() },
     setWindowOpenHandler: vi.fn(),
     loadURL: vi.fn(() => Promise.resolve()),
     reload: vi.fn(),
@@ -77,6 +78,7 @@ const mocks = vi.hoisted(() => {
       return view
     }),
     dialog: { showMessageBox: vi.fn(() => Promise.resolve({ response: 0 })) },
+    shell: { openExternal: vi.fn(() => Promise.resolve()) },
     app: {
       setName: vi.fn(),
       setPath: vi.fn(),
@@ -102,7 +104,8 @@ vi.mock('electron', () => ({
   BrowserWindow: mocks.BrowserWindow,
   WebContentsView: mocks.WebContentsView,
   dialog: mocks.dialog,
-  ipcMain: mocks.ipcMain
+  ipcMain: mocks.ipcMain,
+  shell: mocks.shell
 }))
 
 vi.mock('@electron-toolkit/utils', () => ({
@@ -403,6 +406,7 @@ describe('createWindow', () => {
         close: vi.fn(() => events.get('closed')?.()),
         webContents: {
           on: vi.fn((event: string, handler: Handler) => listeners.push([event, handler])),
+          ipc: { on: vi.fn() },
           setWindowOpenHandler: vi.fn(),
           getURL: vi.fn(() => 'https://pathofexile2.kakaogames.com/main')
         }
@@ -581,5 +585,67 @@ describe('createWindow', () => {
     action('confirmQuit')
     expect(lastState().quitPrompt).toBe('blocked')
     expect(mocks.app.quit).not.toHaveBeenCalled()
+  })
+})
+
+describe('Steam keyboard', () => {
+  const KEYBOARD_URL = 'steam://open/keyboard'
+  let textFocus: (event: unknown) => void
+
+  const focusFrom = (url: string): void => textFocus({ senderFrame: { url } })
+
+  beforeEach(() => {
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/home/deck/.local/share/Steam/steamapps/compatdata/999')
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'gamescope')
+    createWindow()
+    textFocus = mocks.content.ipc.on.mock.calls.find(
+      ([channel]) => channel === 'launcher:text-focus'
+    )![1] as (event: unknown) => void
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('opens the Steam keyboard when a Kakao login field gets focus', () => {
+    focusFrom('https://accounts.kakao.com/login')
+    expect(mocks.shell.openExternal).toHaveBeenCalledExactlyOnceWith(KEYBOARD_URL)
+  })
+
+  it('ignores focus reports from pages outside the Kakao domains or without a frame', () => {
+    focusFrom('https://evil.example/?x=kakao.com')
+    focusFrom('http://accounts.kakao.com/login')
+    textFocus({})
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('stays quiet in desktop mode and on a plain Windows PC', () => {
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
+    focusFrom('https://accounts.kakao.com/login')
+    vi.stubEnv('XDG_CURRENT_DESKTOP', '')
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '')
+    focusFrom('https://accounts.kakao.com/login')
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('can be turned off and back on, and the choice is saved', () => {
+    action('setAutoKeyboard', false)
+    expect(lastState().autoKeyboard).toBe(false)
+    expect(updateSettings).toHaveBeenCalledWith({ autoKeyboard: false })
+    focusFrom('https://accounts.kakao.com/login')
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+    action('setAutoKeyboard', true)
+    focusFrom('https://accounts.kakao.com/login')
+    expect(mocks.shell.openExternal).toHaveBeenCalledOnce()
+    action('setAutoKeyboard', 'yes')
+    expect(lastState().autoKeyboard).toBe(true)
+  })
+
+  it('opens the keyboard from the toolbar button even when automatic opening is off', () => {
+    action('setAutoKeyboard', false)
+    action('openKeyboard')
+    action('openKeyboard')
+    expect(mocks.shell.openExternal).toHaveBeenCalledTimes(2)
+    expect(mocks.shell.openExternal).toHaveBeenCalledWith(KEYBOARD_URL)
   })
 })
