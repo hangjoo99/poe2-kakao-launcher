@@ -6,7 +6,10 @@ export default defineConfig(({ mode }) => ({
     build: { target: 'node24' },
     define: {
       // `electron-vite build --mode test` 로 만든 빌드만 test 채널이 된다.
-      __BUILD_CHANNEL__: JSON.stringify(mode === 'test' ? 'test' : 'prod')
+      // `--mode testfeed` 는 test 채널이면서, 이 PC 안의 가짜 업데이트 서버를 쓸 수 있는 빌드다.
+      // 일반 test 빌드에는 업데이트 코드가 들어가지 않는다(CI가 확인한다).
+      __BUILD_CHANNEL__: JSON.stringify(mode === 'test' || mode === 'testfeed' ? 'test' : 'prod'),
+      __TEST_UPDATE_FEED__: JSON.stringify(mode === 'testfeed')
     }
   },
   preload: {

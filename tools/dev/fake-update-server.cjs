@@ -4,10 +4,11 @@
 //
 // 사용법
 //   1) node tools/dev/fake-update-server.cjs 8765
-//   2) 시험 빌드(yarn electron-vite build --mode test)를 아래 환경변수와 함께 실행
+//   2) 가짜 서버용 시험 빌드(yarn electron-vite build --mode testfeed)를 아래 환경변수와 함께 실행
 //        POE2L_TEST_UPDATE_FEED=http://127.0.0.1:8765/ok electron .
 //   주소 끝: /ok 새 버전(9.9.9) 있음 · /same 같은 버전 · /broken 서버 오류
-//   이 환경변수는 시험 빌드에서만 읽히고, 127.0.0.1 / localhost / [::1] 주소만 받는다.
+//   이 환경변수는 testfeed 빌드에서만 읽히고, 127.0.0.1 / localhost / [::1] 주소만 받는다.
+//   일반 시험 빌드(--mode test)와 배포 설치 파일에는 이 기능이 들어가지 않는다.
 const http = require('http')
 const crypto = require('crypto')
 
