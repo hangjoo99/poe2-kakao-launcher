@@ -9,38 +9,46 @@
 |---|---|
 | 분석·계획·외부 검토 | 완료 (`PHASE0_ANALYSIS.md`, `REVIEW_CODEX.md`, `REVIEW_ANTIGRAVITY.md`) |
 | fork `main` | P0-2·3·4·5 반영: vitest, URL 파서 분리, 테스트 빌드 격리, CI(Proton 스모크 포함) |
-| `main`의 Steam Deck 기능 | 설정 파일, 도구모음(뒤로·홈·새로고침·배율·설정), 로딩 실패 복구, 게임패드, 배율 90% 고정, 게임 실행 중 사이트 화면 비움, 업데이트 재시작 보류, SteamOS 읽기 전용 도우미 |
+| `main`의 Steam Deck 기능 | 설정 파일, 도구모음(뒤로·홈·새로고침·배율·설정·종료), 로딩 실패 복구, 게임패드, 배율 90% 고정, 게임 실행 중 사이트 화면 비움, 업데이트 재시작 보류, 게임 후보 목록, 설치 파일 재실행 시 런처 열기, 실행 주소 처리 개선, SteamOS 읽기 전용 도우미(사전 점검 포함) |
 | CI | 최근 5회 성공 (2026-12-19) |
 | 실기기 | 형주가 Steam Deck에서 직접 플레이: 패치노트 흰 화면 외에는 모두 정상 (2026-12-21 구두 보고, QA 표에는 아직 미기록) |
 | 보안 수정(P0-6) | **미적용.** `main`에 그대로 있음. 원작자와 비공개 채널이 생긴 뒤에만 진행 |
 
-## 2. `main`에 아직 안 들어간 브랜치 (모두 fork에만 있음)
+## 2. 브랜치 상태 (2026-12-21 병합 후)
 
-| 브랜치 | 내용 | 비고 |
-|---|---|---|
-| `feat/deck-exit-button` | 도구모음 종료 버튼, Esc로 닫기 | `feat/deck-game-discovery`에 포함됨 |
-| `feat/deck-game-discovery` | 파일 대화상자 대신 게임 후보 목록에서 고르기, 심볼릭 링크 Steam prefix 탐색 | 종료 버튼 포함 (커밋 5개) |
-| `fix/deck-install-lifecycle` | 설치 파일을 다시 실행해도 재설치 대신 설치된 런처 실행, `--reinstall` | `README.md`가 discovery와 충돌 |
-| `p2/electron-45` | Electron 31 → 45.8.2, electron-vite 6, builder 26 | `build/installer*.nsh`가 lifecycle과 충돌. 로그인·Proton 실기기 확인 전에는 병합 금지 |
+fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이썬 테스트 통과. **덱 실기기·설치 파일 생성은 미검증**):
 
-2026-12-21 시험 병합(로컬, push 안 함): discovery → lifecycle → electron-45 순서로 합치면 충돌은 문서와 NSIS 스크립트뿐이다.
-- 해결: 두 NSIS 변경은 공존한다. `installer.nsh`와 `installer-test.nsh`에 `customHeader`(PowerShell 탐지)와 `installer-launch.nsh` include를 둘 다 둔다.
-- README는 두 안내를 사람이 손으로 정리해야 한다. lifecycle은 "바로가기 대상 수동 변경" 단계를 없애는 방향이다.
-- 병합 후 typecheck, 62개 테스트, electron-vite build 통과. **NSIS 설치 파일 생성과 실기기는 검증하지 않았다.**
+| 브랜치 | 내용 |
+|---|---|
+| `feat/deck-game-discovery` (종료 버튼 포함) | 도구모음 종료 버튼, Esc, 게임 후보 목록에서 고르기, 심볼릭 링크 prefix 탐색 |
+| `test/sd-paths` | SD카드(외부 라이브러리) 경로 가상 테스트와 타입 오류 수정 |
+| `fix/deck-install-lifecycle` | 설치 파일 재실행 시 설치된 런처 실행, `--reinstall` (README는 이 브랜치 문구를 채택) |
+| `fix/launch-url-tolerance` | 실행 주소 스킴 대소문자 무시, 뒤에 붙는 필드 무시 |
+| `feat/steamos-prereq-check` | SteamOS 도우미에 Steam Linux Runtime 확인과 사전 점검 안내 |
+| `docs/security-policy`, `docs/handoff-refresh` | `SECURITY.md`, 분석·QA 기록 문서 |
+
+**아직 `main`에 없음:**
+
+| 브랜치 | 이유 |
+|---|---|
+| `p2/electron-45` (Electron 31 → 45.8.2) | 로그인·Proton 실기기 확인 전에는 병합하지 않는다. `integration/deck-prep`에 위 브랜치와 합친 시험본이 있고 자동 검증은 통과했다. NSIS 스크립트 충돌은 두 변경을 모두 남기면 해결된다 |
+| 그 외 `integration/deck-prep`, `p0/*`, `p1/*` | 임시·작업용. `p0/*`, `p1/*`은 이미 `main`에 포함됨 |
+
+롤백: 병합 직전 `main`은 커밋 `e2ceec1`이다. 문제가 생기면 그 커밋으로 되돌리는 새 커밋(`git revert -m 1` 병합 커밋 단위)을 만든다. 강제 push는 하지 않는다.
 
 ## 3. 남은 작업
 
-1. 위 브랜치를 순서대로 PR/병합: exit+discovery → lifecycle(README 정리) → electron-45(실기기 확인 후).
-2. 패치노트 흰 화면: **런처 코드 문제가 아닐 가능성이 높다.** 2026-12-21 형주의 Steam Deck 사진 기준으로, 문제의 화면은 이 런처가 아니라 게임 자체 업데이트(패처) 창이다(언어 선택, 패치 노트, 다운로드 진행률, 실행 버튼). 패치노트는 누를 수 없는 게임 안 문서이고, 원작자 원본에서도 똑같다. 흰 바탕에 글자가 흐려 보이는 증상은 Proton(Wine)의 내장 웹 렌더링 문제로 보이며 런처에서 고칠 대상이 아니다. 원인 확정은 Proton 버전 비교(GE-Proton 등)가 필요하다. 이전 판에서 이 증상을 런처 팝업과 연결해 가설을 세운 것은 틀렸다.
-3. `docs/QA.md` 실기기 항목 기록. SD카드, 설치 중 취소·네트워크 실패, 절전 복귀, 실행 중 업데이트 방지, 시간·메모리 실측이 비어 있다.
-4. 보안 수정(P0-6): 비공개 `sec/*` 로컬 브랜치에서만. push 금지. 실기기에서 로그인 팝업 주소를 먼저 확인한다.
-5. 원작자 PR 계획: 작은 PR로 나눈다(CI와 테스트 → 도구모음 → 설치 수정 → 게임 선택 → Electron).
-6. 원작자 연락: 아래 §4.
+1. **보안 수정(P0-6):** 원작자가 비공개 채널을 준 뒤에, 비공개 `sec/*` 로컬 브랜치에서만. push 금지. 실기기에서 로그인 팝업 주소를 먼저 확인한다.
+2. **Electron 45:** 덱에서 로그인·게임 시작·패처 확인 후 `main`에 병합한다.
+3. **덱 실기기 QA:** `docs/QA.md`, `docs/analysis/QA_LOG.md`. SD카드, 설치 중 취소·네트워크 실패, 절전 복귀, 실행 중 업데이트 방지, 시간·메모리 실측, 병합된 새 기능(후보 목록, 종료 버튼, 재실행)을 확인한다.
+4. **패치노트 흰 화면:** 런처 코드 문제가 아닐 가능성이 높다. 2026-12-21 형주의 사진 기준으로, 문제의 화면은 이 런처가 아니라 게임 자체 업데이트(패처) 창이다. 원작자 원본에서도 똑같다. Proton(Wine)의 내장 웹 렌더링 문제로 보이며, 원인 확정은 Proton 버전 비교(GE-Proton 등)가 필요하다.
+5. **원작자 PR:** `docs/analysis/PR_PLAN.md` 순서대로 작게 나눠 보낸다. 형주 승인과 원작자 반응 후에만.
+6. **원작자 연락:** 아래 §4.
 
 ## 3-1. 방향 결정 (2026-12-21, 형주)
 
 - 관련 프로젝트(`RELATED_PROJECTS.md`)를 조사했고, **기존 방식 유지**로 결정했다: 주소를 가로채 토큰을 받고 게임을 직접 실행하며, 사용자가 로그인한다. 로그인·지정 PC 자동화와 AGPL 코드 사용은 하지 않는다.
-- `SECURITY.md` 초안: fork 브랜치 `docs/security-policy`(`main`에 합치지 않음, 원작자 PR 0번 후보).
+- `SECURITY.md` 초안은 fork `main`에 있다. 원작자에게는 PR 0번 후보로, 형주 승인 후 제안한다.
 
 ## 4. 원작자 연락 상태 (세부는 비공개 자료에만 있음)
 
