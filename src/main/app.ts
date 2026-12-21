@@ -2,6 +2,7 @@ import { app, BrowserWindow, WebContentsView, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { isLaunchUrl } from './launchUrl'
 import { onGameRunningChange, poe2Launch } from './poe2launch'
 import type { UpdaterHandlers } from './updater'
 import { loadSettings, updateSettings, type PreferredClient, type Settings } from './settings'
@@ -338,7 +339,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
 
   web.on('will-navigate', (event, url) => {
-    if (url.startsWith('kakaogamesstarter://')) {
+    if (isLaunchUrl(url)) {
       // Origin Event Cancel
       event.preventDefault()
 
