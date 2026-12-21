@@ -4,7 +4,7 @@ import { describeUpdate } from '../updateView'
 describe('describeUpdate', () => {
   it('shows the current version and a check action when up to date', () => {
     expect(describeUpdate({ phase: 'latest' }, '0.1.14')).toMatchObject({
-      label: 'v0.1.14 · 최신 버전이에요',
+      label: 'v0.1.14 · 최신 버전입니다.',
       tone: 'quiet',
       action: 'checkUpdate',
       actionDisabled: false,
@@ -15,13 +15,17 @@ describe('describeUpdate', () => {
   it('does not double the v prefix on either version', () => {
     expect(describeUpdate({ phase: 'idle' }, 'v0.1.14').label).toBe('v0.1.14 · 업데이트 확인 전')
     expect(describeUpdate({ phase: 'ready', version: 'v0.2.0' }, '0.1.14').label).toBe(
-      '새 버전 v0.2.0 준비됐어요'
+      'v0.2.0 업데이트 준비완료'
     )
   })
 
   it('disables the check while checking or downloading and shows progress', () => {
-    expect(describeUpdate({ phase: 'checking' }, '0.1.14').actionDisabled).toBe(true)
+    expect(describeUpdate({ phase: 'checking' }, '0.1.14')).toMatchObject({
+      label: '업데이트 준비중..',
+      actionDisabled: true
+    })
     expect(describeUpdate({ phase: 'available', version: '0.2.0' }, '0.1.14')).toMatchObject({
+      label: '업데이트 준비중..',
       tone: 'active',
       actionDisabled: true,
       progress: null
@@ -29,7 +33,7 @@ describe('describeUpdate', () => {
     expect(
       describeUpdate({ phase: 'downloading', version: '0.2.0', percent: 42 }, '0.1.14')
     ).toMatchObject({
-      label: '새 버전 v0.2.0 · 42% 내려받는 중',
+      label: '다운로드 중.. 42%',
       progress: 42,
       actionDisabled: true
     })
@@ -58,16 +62,16 @@ describe('describeUpdate', () => {
     ): ReturnType<typeof describeUpdate> =>
       describeUpdate({ phase: 'error', reason, manual }, '0.1.14')
     expect(failed('network', true)).toMatchObject({
-      label: '인터넷에 연결되지 않아 확인하지 못했어요',
+      label: '인터넷이 연결되어 있지 않습니다.',
       action: 'checkUpdate',
       actionLabel: '다시 확인',
       actionDisabled: false
     })
-    expect(failed('server', true).label).toBe(
-      '업데이트 서버가 응답하지 않아요. 잠시 후 다시 확인해요'
+    expect(failed('server', true).label).toBe('서버가 응답하지 않습니다.')
+    expect(failed('other', true).label).toBe('업데이트를 확인할 수 없습니다.')
+    expect(describeUpdate({ phase: 'error' }, '0.1.14').label).toBe(
+      '업데이트를 확인할 수 없습니다.'
     )
-    expect(failed('other', true).label).toBe('업데이트를 확인하지 못했어요')
-    expect(describeUpdate({ phase: 'error' }, '0.1.14').label).toBe('업데이트를 확인하지 못했어요')
   })
 
   it('only shows a failure in the warning colour when the user pressed check', () => {
@@ -81,7 +85,9 @@ describe('describeUpdate', () => {
 
   it('reports when the last check happened and how it ended', () => {
     const time = (at: number): string => `t${at}`
-    expect(describeUpdate({ phase: 'idle' }, '0.1.14', time).detail).toBe('아직 확인하지 않았어요')
+    expect(describeUpdate({ phase: 'idle' }, '0.1.14', time).detail).toBe(
+      '아직 확인하지 않았습니다.'
+    )
     expect(
       describeUpdate({ phase: 'latest', checkedAt: 5, lastOk: true }, '0.1.14', time).detail
     ).toBe('마지막 확인 t5 · 성공')

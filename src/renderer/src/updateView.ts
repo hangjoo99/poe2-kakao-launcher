@@ -19,9 +19,9 @@ export interface UpdateView {
 const plain = (version: string | undefined): string => (version ?? '').replace(/^v/i, '')
 
 const FAILURE_LABEL = {
-  network: '인터넷에 연결되지 않아 확인하지 못했어요',
-  server: '업데이트 서버가 응답하지 않아요. 잠시 후 다시 확인해요',
-  other: '업데이트를 확인하지 못했어요'
+  network: '인터넷이 연결되어 있지 않습니다.',
+  server: '서버가 응답하지 않습니다.',
+  other: '업데이트를 확인할 수 없습니다.'
 } as const
 
 function defaultTime(at: number): string {
@@ -41,7 +41,7 @@ export function describeUpdate(
   const next = update.version ? `v${plain(update.version)}` : '새 버전'
   const detail =
     update.checkedAt === undefined
-      ? '아직 확인하지 않았어요'
+      ? '아직 확인하지 않았습니다.'
       : `마지막 확인 ${formatTime(update.checkedAt)} · ${update.lastOk ? '성공' : '실패'}`
   const base = {
     detail,
@@ -58,21 +58,16 @@ export function describeUpdate(
     case 'idle':
       return { ...base, label: `${current} · 업데이트 확인 전`, tone: 'quiet' }
     case 'checking':
-      return { ...base, label: `${current} · 확인하는 중…`, tone: 'quiet', actionDisabled: true }
+      return { ...base, label: '업데이트 준비중..', tone: 'quiet', actionDisabled: true }
     case 'latest':
-      return { ...base, label: `${current} · 최신 버전이에요`, tone: 'quiet' }
+      return { ...base, label: `${current} · 최신 버전입니다.`, tone: 'quiet' }
     case 'available':
-      return {
-        ...base,
-        label: `새 버전 ${next} · 내려받는 중…`,
-        tone: 'active',
-        actionDisabled: true
-      }
+      return { ...base, label: '업데이트 준비중..', tone: 'active', actionDisabled: true }
     case 'downloading': {
       const percent = Math.min(100, Math.max(0, update.percent ?? 0))
       return {
         ...base,
-        label: `새 버전 ${next} · ${percent}% 내려받는 중`,
+        label: `다운로드 중.. ${percent}%`,
         tone: 'active',
         progress: percent,
         actionDisabled: true
@@ -81,7 +76,7 @@ export function describeUpdate(
     case 'ready':
       return {
         ...base,
-        label: `새 버전 ${next} 준비됐어요`,
+        label: `${next} 업데이트 준비완료`,
         tone: 'ready',
         action: 'installUpdate',
         actionLabel: '업데이트 적용',
