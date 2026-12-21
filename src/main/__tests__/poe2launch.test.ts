@@ -289,8 +289,6 @@ describe('poe2Launch', () => {
     const detected = 'Y:\\Games\\Path of Exile2'
     const detectedExe = `${detected}\\PathOfExile_x64_KG.exe`
     setExistingFiles(detectedExe)
-    const readdir: (root: fs.PathLike, options: { withFileTypes: true }) => Promise<fs.Dirent[]> =
-      fs.promises.readdir
     const readdir: (
       root: fs.PathLike,
       options: { withFileTypes: true }
