@@ -12,7 +12,7 @@ import {
   type InstallChoice
 } from './poe2launch'
 import type { InstallPromptRow } from '../preload/index.d'
-import type { UpdaterHandlers } from './updater'
+import type { UpdaterHandlers, UpdateStatus } from './updater'
 import { loadSettings, updateSettings, type PreferredClient, type Settings } from './settings'
 import {
   HOME_URL,
@@ -36,6 +36,8 @@ export interface LauncherState {
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
+  appVersion: string
+  update: UpdateStatus
   popupOpen: boolean
   resting: boolean
   gameRunning: boolean
@@ -49,6 +51,7 @@ export type ToolbarAction =
   | 'togglePanel'
   | 'setPreferredClient'
   | 'installUpdate'
+  | 'checkUpdate'
   | 'closePopup'
   | 'quit'
   | 'confirmQuit'
@@ -68,6 +71,7 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'togglePanel',
   'setPreferredClient',
   'installUpdate',
+  'checkUpdate',
   'closePopup',
   'selectInstall',
   'openKeyboard',
@@ -88,12 +92,12 @@ const GAMEPAD_ACTIONS: readonly ToolbarAction[] = [
 export interface WindowOptions {
   updater?: UpdaterHandlers
   isLaunchBusy?: () => boolean
-  updateReady?: boolean
+  updateStatus?: UpdateStatus
 }
 
 export interface WindowController {
   window: BrowserWindow
-  markUpdateReady: () => void
+  setUpdateStatus: (patch: UpdateStatus) => void
 }
 
 function saveSettings(patch: Partial<Omit<Settings, 'schemaVersion'>>): void {
@@ -111,8 +115,10 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     autoKeyboard: settings.autoKeyboard,
     panelOpen: false,
     error: null,
-    updateReady: options.updateReady ?? false,
+    updateReady: options.updateStatus?.phase === 'ready',
     updateAvailable: options.updater !== undefined,
+    appVersion: app.getVersion(),
+    update: options.updateStatus ?? { phase: options.updater ? 'idle' : 'off' },
     popupOpen: false,
     resting: false,
     gameRunning: false,
@@ -347,6 +353,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
           saveSettings({ preferredClient: state.preferredClient })
         }
         break
+      case 'checkUpdate':
+        if (!options.updater || ['checking', 'downloading', 'ready'].includes(state.update.phase))
+          break
+        options.updater.checkNow()
+        break
       case 'installUpdate':
         if (!state.updateReady || !options.updater) break
         if (options.isLaunchBusy?.()) {
@@ -505,8 +516,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 
   return {
     window: mainWindow,
-    markUpdateReady: (): void => {
-      state.updateReady = true
+    setUpdateStatus: (patch: UpdateStatus): void => {
+      const keepVersion = patch.version ?? state.update.version
+      state.update = { ...patch, version: keepVersion }
+      if (patch.phase !== 'downloading') delete state.update.percent
+      state.updateReady = patch.phase === 'ready'
       publish()
     }
   }
@@ -515,13 +529,15 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 export function initializeApp(
   channel: 'prod' | 'test',
   updater?: UpdaterHandlers,
-  isLaunchBusy?: () => boolean
+  isLaunchBusy?: () => boolean,
+  allowTestUpdater = false
 ): void {
   const isTestChannel = channel === 'test'
   // 테스트 빌드가 upstream 릴리스로 자동 업데이트되어 덮어써지지 않게 한다.
-  const activeUpdater = isTestChannel ? undefined : updater
+  // 시험용 가짜 서버(루프백 주소)를 쓰도록 명시한 경우만 예외다.
+  const activeUpdater = isTestChannel && !allowTestUpdater ? undefined : updater
   const controllers = new Set<WindowController>()
-  let updateReady = false
+  let updateStatus: UpdateStatus | undefined
 
   // 테스트 빌드는 기존 설치의 설정·세션·로그·설치 경로 캐시를 건드리지 않도록 이름과 userData를 분리한다.
   if (isTestChannel) {
@@ -530,7 +546,7 @@ export function initializeApp(
   }
 
   const openWindow = (): void => {
-    const controller = createWindow({ updater: activeUpdater, isLaunchBusy, updateReady })
+    const controller = createWindow({ updater: activeUpdater, isLaunchBusy, updateStatus })
     controllers.add(controller)
     controller.window.on('closed', () => controllers.delete(controller))
   }
@@ -572,8 +588,8 @@ export function initializeApp(
     }
   })
 
-  activeUpdater?.registerListeners(() => {
-    updateReady = true
-    controllers.forEach((controller) => controller.markUpdateReady())
+  activeUpdater?.registerListeners((patch) => {
+    updateStatus = { ...patch, version: patch.version ?? updateStatus?.version }
+    controllers.forEach((controller) => controller.setUpdateStatus(patch))
   })
 }

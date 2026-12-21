@@ -83,6 +83,7 @@ const mocks = vi.hoisted(() => {
       setName: vi.fn(),
       setPath: vi.fn(),
       getPath: vi.fn(),
+      getVersion: vi.fn(() => '0.1.14'),
       whenReady: vi.fn<() => Promise<void>>(),
       on: vi.fn(),
       quit: vi.fn()
@@ -173,6 +174,9 @@ describe('initializeApp', () => {
     expect(mocks.app.setPath).not.toHaveBeenCalled()
     expect(mocks.updater.on.mock.calls.map(([event]) => event)).toEqual([
       'checking-for-update',
+      'update-available',
+      'update-not-available',
+      'download-progress',
       'error',
       'update-downloaded'
     ])
@@ -647,5 +651,86 @@ describe('Steam keyboard', () => {
     action('openKeyboard')
     expect(mocks.shell.openExternal).toHaveBeenCalledTimes(2)
     expect(mocks.shell.openExternal).toHaveBeenCalledWith(KEYBOARD_URL)
+  })
+})
+
+describe('update status', () => {
+  let ready: Promise<void>
+  let resolveReady: () => void
+
+  const emit = (event: string, ...args: unknown[]): void => {
+    const [, handler] = mocks.updater.on.mock.calls.find(([name]) => name === event)! as [
+      string,
+      (...values: unknown[]) => void
+    ]
+    handler(...args)
+  }
+
+  beforeEach(async () => {
+    ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    mocks.app.whenReady.mockReturnValue(ready)
+    mocks.app.getPath.mockReturnValue('fake-app-data')
+    initializeApp('prod', createUpdaterHandlers(mocks.log))
+    resolveReady()
+    await ready
+  })
+
+  it('starts idle with the current version and follows the updater events', () => {
+    const initial = mocks.ipcHandlers.get('launcher:get-state')!({}) as unknown as LauncherState
+    expect(initial).toMatchObject({ appVersion: '0.1.14', update: { phase: 'idle' } })
+
+    emit('checking-for-update')
+    expect(lastState().update).toEqual({ phase: 'checking', version: undefined })
+    emit('update-available', { version: '0.2.0' })
+    expect(lastState().update).toMatchObject({ phase: 'available', version: '0.2.0' })
+    emit('download-progress', { percent: 41.6 })
+    expect(lastState().update).toMatchObject({
+      phase: 'downloading',
+      percent: 42,
+      version: '0.2.0'
+    })
+    emit('update-downloaded', { version: '0.2.0' })
+    expect(lastState().update).toEqual({ phase: 'ready', version: '0.2.0' })
+    expect(lastState().updateReady).toBe(true)
+  })
+
+  it('reports the latest version and a failed check', () => {
+    emit('update-not-available')
+    expect(lastState().update.phase).toBe('latest')
+    emit('error', new Error('offline'))
+    expect(lastState().update.phase).toBe('error')
+    expect(lastState().updateReady).toBe(false)
+  })
+
+  it('checks on demand, but not while a check or download is in flight or an update is ready', () => {
+    mocks.windowEvents.emit('ready-to-show')
+    expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(1)
+
+    emit('update-not-available')
+    action('checkUpdate')
+    expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(2)
+
+    emit('checking-for-update')
+    action('checkUpdate')
+    emit('download-progress', { percent: 10 })
+    action('checkUpdate')
+    emit('update-downloaded', { version: '0.2.0' })
+    action('checkUpdate')
+    expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(2)
+
+    emit('error', new Error('offline'))
+    action('checkUpdate')
+    expect(mocks.updater.checkForUpdates).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows updates as off and ignores the check when no updater exists', () => {
+    createWindow()
+    const state = mocks.ipcHandlers.get('launcher:get-state')!({}) as unknown as LauncherState
+    expect(state.update.phase).toBe('off')
+    const before = mocks.updater.checkForUpdates.mock.calls.length
+    action('checkUpdate')
+    expect(mocks.updater.checkForUpdates.mock.calls.length).toBe(before)
   })
 })
