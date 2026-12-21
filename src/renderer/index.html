@@ -111,8 +111,8 @@
     <main id="quit-blocked" hidden>
       <h2>지금은 런처를 종료할 수 없어요</h2>
       <p class="hint">
-        게임 실행이나 게임 설치가 진행 중이에요. 런처를 끄면 게임이나 설치가 같이 멈출 수 있어서 막아
-        두었어요. 게임을 끄거나 설치가 끝난 다음 다시 눌러 주세요.
+        게임 실행이나 게임 설치가 진행 중이에요. 런처를 끄면 게임이나 설치가 같이 멈출 수 있어서
+        막아 두었어요. 게임을 끄거나 설치가 끝난 다음 다시 눌러 주세요.
       </p>
       <div class="choices">
         <button type="button" data-action="cancelQuit" data-default>확인</button>
@@ -120,8 +120,14 @@
     </main>
     <main id="install-picker" hidden>
       <h2>게임 설치 경로 선택</h2>
-      <p class="hint">게임 설치 경로를 찾지 못했어요. 실행할 경로를 선택해 주세요.</p>
-      <p class="hint">십자키 / 방향키: 이동 · A / Enter: 선택 · B / Esc: 취소</p>
+      <div class="notice">
+        <p>게임 설치 경로를 찾지 못했어요. 실행할 경로를 선택해 주세요.</p>
+        <ul class="keys">
+          <li><span>이동</span> 십자키 / 방향키</li>
+          <li><span>선택</span> A / Enter</li>
+          <li><span>취소</span> B / Esc</li>
+        </ul>
+      </div>
       <div id="install-choices" class="install-choices"></div>
     </main>
 

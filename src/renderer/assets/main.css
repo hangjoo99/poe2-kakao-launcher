@@ -135,6 +135,37 @@ section {
   text-align: center;
 }
 
+.notice {
+  max-width: 620px;
+  margin: 14px auto 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bar);
+  text-align: left;
+}
+
+.notice p {
+  margin: 0 0 10px;
+  color: var(--text);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.keys span {
+  margin-right: 6px;
+  color: var(--focus);
+  font-weight: 600;
+}
+
 .hint {
   color: var(--muted);
   margin: 10px 0 0;
