@@ -75,6 +75,41 @@ class InspectorTest(unittest.TestCase):
             self.assertEqual(helper.main(args), 0)
         return json.loads(output.getvalue()) if json_output else output.getvalue()
 
+    def test_prerequisite_notes_when_no_proton_or_runtime_is_installed(self):
+        report = self.run_cli()
+        self.assertEqual(report["proton_tools"], [])
+        self.assertEqual(report["runtime_tools"], [])
+        self.assertEqual(len(report["prerequisite_notes"]), 2)
+        self.assertIn("Proton", report["prerequisite_notes"][0])
+        self.assertIn("Runtime", report["prerequisite_notes"][1])
+        self.assertIn("사전 점검", self.run_cli(json_output=False))
+
+    def test_runtime_folders_in_a_library_are_listed_without_notes(self):
+        common = self.steam / "steamapps/common"
+        proton = common / "Proton - Experimental"
+        runtime = common / "SteamLinuxRuntime_sniper"
+        for folder in (proton, runtime, common / "OtherGame"):
+            folder.mkdir(parents=True)
+        (proton / "proton").touch()
+        (proton / "compatibilitytool.vdf").touch()
+        report = self.run_cli()
+        self.assertEqual([tool["name"] for tool in report["runtime_tools"]], ["SteamLinuxRuntime_sniper"])
+        self.assertEqual(report["prerequisite_notes"], [])
+
+    def test_prerequisite_check_does_not_modify_anything(self):
+        runtime = self.steam / "steamapps/common/SteamLinuxRuntime_sniper"
+        runtime.mkdir(parents=True)
+
+        def snapshot():
+            return sorted(
+                (str(path.relative_to(self.home)), path.stat().st_mtime_ns)
+                for path in self.home.rglob("*")
+            )
+
+        before = snapshot()
+        self.run_cli()
+        self.assertEqual(snapshot(), before)
+
     def test_installed_setup_mapping_uses_stored_unsigned_appid_and_actual_file(self):
         target = self.prefix(self.appid)
         self.prefix(1234)
