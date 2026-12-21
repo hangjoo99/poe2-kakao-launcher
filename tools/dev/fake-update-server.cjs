@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/explicit-function-return-type */
 // 시험용 가짜 업데이트 서버. 업데이트 표시(확인 → 내려받는 중 → 적용 준비)를 실제 업데이트 서버 없이 확인한다.
 // 이 PC 안(127.0.0.1)에서만 열리고, 가짜 파일은 설치되지 않는다.
 //
