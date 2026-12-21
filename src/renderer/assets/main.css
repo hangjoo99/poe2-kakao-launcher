@@ -250,9 +250,9 @@ td {
 
 .update progress {
   position: absolute;
-  right: 0;
   bottom: 0;
   left: 0;
+  width: 100%;
   height: 3px;
   border: 0;
   border-radius: 0 0 5px 5px;
