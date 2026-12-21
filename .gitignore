@@ -3,3 +3,7 @@ dist
 out
 .DS_Store
 *.log*
+
+# Python 캐시
+__pycache__/
+*.pyc
