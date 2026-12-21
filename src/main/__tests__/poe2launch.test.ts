@@ -291,6 +291,10 @@ describe('poe2Launch', () => {
     setExistingFiles(detectedExe)
     const readdir: (root: fs.PathLike, options: { withFileTypes: true }) => Promise<fs.Dirent[]> =
       fs.promises.readdir
+    const readdir: (
+      root: fs.PathLike,
+      options: { withFileTypes: true }
+    ) => Promise<fs.Dirent[]> = fs.promises.readdir
     vi.mocked(readdir).mockImplementation(async (root) => {
       if (root !== 'Y:\\') throw missing
       return [{ name: 'Games', isDirectory: (): boolean => true }] as unknown as fs.Dirent[]

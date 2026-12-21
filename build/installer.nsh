@@ -1,4 +1,7 @@
 !include "${BUILD_RESOURCES_DIR}\installer-launch.nsh"
+!macro customHeader
+  !include "installer-powershell-probe.nsh"
+!macroend
 
 !macro preInit
   SetRegView 64
