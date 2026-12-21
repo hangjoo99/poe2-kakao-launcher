@@ -3,6 +3,7 @@ import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { isLaunchUrl } from './launchUrl'
 import {
   onGameRunningChange,
   poe2Launch,
@@ -462,7 +463,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
 
   web.on('will-navigate', (event, url) => {
-    if (url.startsWith('kakaogamesstarter://')) {
+    if (isLaunchUrl(url)) {
       // Origin Event Cancel
       event.preventDefault()
 
