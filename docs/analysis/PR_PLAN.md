@@ -12,6 +12,7 @@
 | 4 | 종료 버튼·게임 후보 선택 | `feat/deck-game-discovery`(종료 버튼 포함) | 자동 테스트 67개. 실기기 T03·T05·T06·T08·T09 NOT RUN | SD카드 미검증을 명시. 후보 탐색은 런처 자신의 compatdata 폴더만 읽음 |
 | 5 | 설치 수명주기 | `fix/deck-install-lifecycle` | 가상 Proton CI만. 실기기 T01·T02·T02b NOT RUN | `README.md`가 4번과 충돌, 사람이 정리 |
 | 6 | Electron 45 업그레이드 | `p2/electron-45` | 자동 테스트만. 로그인·Proton NOT RUN | `build/installer*.nsh`가 5번과 충돌(둘 다 유지하면 해결). 실기기 로그인 확인 전 병합 금지 |
+| 0 (선행, 아주 작음) | `SECURITY.md` 추가 | 취약점을 공개 Issue에 쓰지 말고 GitHub 비공개 제보나 이메일로 보내라는 안내만 담는다. 취약점 내용 없음 | 문서뿐 | 원작자가 비공개 제보 기능을 켜도록 유도. 연락처는 원작자가 정한다(초안에는 자리표시자). 관련 조사는 `RELATED_PROJECTS.md` |
 | 별도 | SteamOS 읽기 전용 도우미 | `tools/steamos` | Linux 단위 테스트 | 파일 수정 없음 |
 
 ## 병합·PR 순서 규칙
