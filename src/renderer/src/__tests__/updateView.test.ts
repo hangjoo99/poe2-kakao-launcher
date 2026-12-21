@@ -52,7 +52,10 @@ describe('describeUpdate', () => {
   })
 
   it('explains a failed check by cause and offers a retry', () => {
-    const failed = (reason: 'network' | 'server' | 'other', manual: boolean) =>
+    const failed = (
+      reason: 'network' | 'server' | 'other',
+      manual: boolean
+    ): ReturnType<typeof describeUpdate> =>
       describeUpdate({ phase: 'error', reason, manual }, '0.1.14')
     expect(failed('network', true)).toMatchObject({
       label: '인터넷에 연결되지 않아 확인하지 못했어요',
