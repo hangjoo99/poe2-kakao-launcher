@@ -491,9 +491,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
           frame: false,
           fullscreenable: false,
           parent: mainWindow,
-          backgroundColor: 'black',
+          // 카카오 로그인 페이지는 배경색을 지정하지 않아 창 배경색이 그대로 보인다.
+          // 검정이면 어두운 글씨(계정 이름 등)가 검정 위에 놓여 보이지 않는다.
+          backgroundColor: '#ffffff',
           webPreferences: {
-            preload: join(__dirname, REMOTE_PRELOAD)
+            preload: join(__dirname, REMOTE_PRELOAD),
+            // 사이트 화면과 같은 설정. 주소가 바뀌어도 preload(입력칸 포커스 알림)가 유지되도록 명시한다.
+            sandbox: false
           }
         }
       }

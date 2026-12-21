@@ -263,6 +263,21 @@ describe('createWindow', () => {
     expect(mocks.nativeTheme.themeSource).toBe('light')
   })
 
+  it('opens Kakao login popups on a white window that keeps the page script after navigation', () => {
+    const handler = mocks.content.setWindowOpenHandler.mock.calls[0][0] as (details: {
+      url: string
+    }) => { action: string; overrideBrowserWindowOptions?: Record<string, unknown> }
+
+    const allowed = handler({ url: 'https://member.kakaogames.com/login' })
+    expect(allowed.action).toBe('allow')
+    expect(allowed.overrideBrowserWindowOptions).toMatchObject({
+      // 검정이면 배경색이 없는 카카오 로그인 페이지의 어두운 글씨가 보이지 않는다.
+      backgroundColor: '#ffffff',
+      webPreferences: { sandbox: false }
+    })
+    expect(handler({ url: 'https://example.com/' }).action).toBe('deny')
+  })
+
   it('prevents Kakao starter navigation and forwards the original URL to poe2Launch', () => {
     const url = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
     const preventDefault = vi.fn()
