@@ -1,5 +1,6 @@
 import type { LauncherState } from '../../preload/index.d'
 import { watchGamepads, type GamepadCommand } from './gamepad'
+import { describeUpdate } from './updateView'
 
 function byId<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -34,8 +35,28 @@ function renderInstallPicker(rows: LauncherState['installPrompt']): void {
   safeButton?.focus()
 }
 
+function renderUpdate(state: LauncherState, picking: boolean): void {
+  const view = describeUpdate(state.update, state.appVersion)
+  byId('update').dataset.tone = view.tone
+  byId('update-label').textContent = view.label
+  byId('update').title = view.detail
+  byId('update-detail').textContent = view.detail
+  const bar = byId<HTMLProgressElement>('update-progress')
+  bar.hidden = view.progress === null
+  if (view.progress !== null) bar.value = view.progress
+  const action = byId<HTMLButtonElement>('update-action')
+  action.dataset.action = view.action
+  action.setAttribute('aria-label', view.actionLabel)
+  action.title = view.actionLabel
+  action.disabled = picking || view.actionDisabled
+  const text = byId('update-action-text')
+  text.hidden = view.actionText === null
+  text.textContent = view.actionText ?? ''
+  byId('update-icon-check').hidden = view.action !== 'checkUpdate'
+  byId('update-icon-apply').hidden = view.action !== 'installUpdate'
+}
+
 function render(state: LauncherState): void {
-  byId('update').hidden = !(state.updateAvailable && state.updateReady)
   byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
 
@@ -44,6 +65,7 @@ function render(state: LauncherState): void {
   document.querySelectorAll<HTMLButtonElement>('#toolbar button').forEach((button) => {
     button.disabled = picking
   })
+  renderUpdate(state, picking)
   byId('panel').hidden = picking || !state.panelOpen
   byId('resting').hidden = state.panelOpen || prompting || !state.resting
   byId('error').hidden = state.panelOpen || prompting || state.resting || state.error === null
@@ -55,6 +77,13 @@ function render(state: LauncherState): void {
       state.error.kind === 'crash' ? '페이지가 응답하지 않습니다' : '페이지를 불러오지 못했습니다'
     byId('error-detail').textContent = state.error.description
   }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-auto-keyboard]').forEach((button) => {
+    button.setAttribute(
+      'aria-checked',
+      String((button.dataset.autoKeyboard === 'on') === state.autoKeyboard)
+    )
+  })
 
   document.querySelectorAll<HTMLButtonElement>('[data-client]').forEach((button) => {
     button.setAttribute('aria-checked', String(button.dataset.client === state.preferredClient))
@@ -109,6 +138,8 @@ function init(): void {
     if (!target) return
     if (target.dataset.installChoice) {
       void window.launcher.action('selectInstall', target.dataset.installChoice)
+    } else if (target.dataset.autoKeyboard) {
+      void window.launcher.action('setAutoKeyboard', target.dataset.autoKeyboard === 'on')
     } else if (target.dataset.client) {
       void window.launcher.action('setPreferredClient', target.dataset.client)
     } else if (target.dataset.action) {

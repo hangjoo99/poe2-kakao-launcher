@@ -9,10 +9,21 @@ export interface InstallPromptRow {
 
 export interface LauncherState {
   preferredClient: 'kakao' | 'global' | 'ask'
+  autoKeyboard: boolean
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
   updateAvailable: boolean
+  appVersion: string
+  update: {
+    phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'latest' | 'error' | 'off'
+    version?: string
+    percent?: number
+    reason?: 'network' | 'server' | 'other'
+    manual?: boolean
+    checkedAt?: number
+    lastOk?: boolean
+  }
   popupOpen: boolean
   resting: boolean
   gameRunning: boolean
