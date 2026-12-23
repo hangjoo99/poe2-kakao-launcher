@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => {
     send: vi.fn(),
     focus: vi.fn(),
     invalidate: vi.fn(),
+    isDestroyed: vi.fn(() => false),
     ipc: { handle: vi.fn((channel: string, handler: Handler) => ipcHandlers.set(channel, handler)) }
   }
   const window = {
@@ -108,6 +109,7 @@ const mocks = vi.hoisted(() => {
       quit: vi.fn()
     },
     ipcMain: { on: vi.fn() },
+    Menu: { setApplicationMenu: vi.fn() },
     nativeTheme: { themeSource: 'system' },
     electronApp: { setAppUserModelId: vi.fn() },
     optimizer: { watchWindowShortcuts: vi.fn() },
@@ -126,6 +128,7 @@ vi.mock('electron', () => ({
   WebContentsView: mocks.WebContentsView,
   dialog: mocks.dialog,
   ipcMain: mocks.ipcMain,
+  Menu: mocks.Menu,
   shell: mocks.shell,
   nativeTheme: mocks.nativeTheme
 }))
@@ -175,7 +178,7 @@ type OpenHandler = (details: { url: string }) => {
 
 interface FakePopup {
   contents: Record<
-    'on' | 'once' | 'close' | 'focus' | 'isDestroyed' | 'setWindowOpenHandler',
+    'on' | 'once' | 'close' | 'focus' | 'reload' | 'isDestroyed' | 'setWindowOpenHandler',
     ReturnType<typeof vi.fn>
   >
   view: Record<string, ReturnType<typeof vi.fn>>
@@ -208,6 +211,7 @@ function openPopup(
       run(listeners, 'destroyed', [])
     }),
     focus: vi.fn(),
+    reload: vi.fn(),
     setWindowOpenHandler: vi.fn()
   }
   const returned = response.createWindow!({
@@ -269,6 +273,8 @@ describe('initializeApp', () => {
     await ready
 
     expect(mocks.electronApp.setAppUserModelId).toHaveBeenCalledWith('com.drsasimi.poe2launcher')
+    // 기본 메뉴가 남아 있으면 Ctrl+W가 종료 확인 없이 런처를 닫는다.
+    expect(mocks.Menu.setApplicationMenu).toHaveBeenCalledWith(null)
     mocks.windowEvents.emit('ready-to-show')
     // Proton에서는 두 번 오기도 한다.
     mocks.windowEvents.emit('ready-to-show')
@@ -331,7 +337,7 @@ describe('createWindow', () => {
 
   it('places the official site below the local toolbar at 90% zoom and loads /main', () => {
     expect((mocks.WebContentsView.mock.calls[0] as unknown[])[0]).toMatchObject({
-      webPreferences: { zoomFactor: 0.9 }
+      webPreferences: { zoomFactor: 0.9, sandbox: true }
     })
     expect(mocks.view.setBounds).toHaveBeenCalledWith({
       x: 0,
@@ -716,7 +722,7 @@ describe('site popups', () => {
     expect(popup.viewOptions.webContents).toBe(popup.contents)
     expect(popup.viewOptions.webPreferences).toMatchObject({
       preload: expect.stringContaining('index.cjs'),
-      sandbox: false
+      sandbox: true
     })
     // 검정이면 배경색이 없는 카카오 로그인 페이지의 어두운 글씨가 보이지 않는다.
     expect(popup.view.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
@@ -747,7 +753,7 @@ describe('site popups', () => {
     expect(mocks.window.contentView.removeChildView).toHaveBeenLastCalledWith(second.view)
     expect(first.contents.close).not.toHaveBeenCalled()
     expect(first.view.setVisible).toHaveBeenLastCalledWith(true)
-    expect(first.contents.focus).toHaveBeenCalledTimes(3)
+    expect(first.contents.focus).toHaveBeenCalled()
     expect(mocks.content.goBack).not.toHaveBeenCalled()
 
     const escape = { preventDefault: vi.fn() }
@@ -780,11 +786,15 @@ describe('site popups', () => {
     expect(login.openHandler({ url: 'https://accounts.kakao.com/x' })).toMatchObject({
       action: 'allow',
       outlivesOpener: true,
-      overrideBrowserWindowOptions: { webPreferences: { sandbox: false } }
+      overrideBrowserWindowOptions: {
+        webPreferences: { preload: expect.stringContaining('index.cjs'), sandbox: true }
+      }
     })
     const other = login.openHandler({ url: 'https://identity.example/verify' })
     expect(other).toMatchObject({ action: 'allow', outlivesOpener: true })
+    // 값을 지정하지 않은 창은 sandbox가 켜진다. 여는 쪽도 켜져 있어야 본인 확인 결과가 로그인 창으로 돌아온다.
     expect(other.overrideBrowserWindowOptions).toBeUndefined()
+    expect(login.viewOptions.webPreferences).toMatchObject({ sandbox: true })
 
     const verify = openPopup('https://identity.example/verify', login.openHandler)
     login.contents.close()
@@ -807,13 +817,94 @@ describe('site popups', () => {
     expect(popup.contents.close).not.toHaveBeenCalled()
   })
 
-  it('does not take focus from the settings when a popup opens or closes behind them', () => {
+  it('leaves focus on the settings when a popup opens, navigates or closes behind them', async () => {
     action('togglePanel')
     const popup = openPopup()
+    expect(popup.contents.focus).not.toHaveBeenCalled()
+    // 페이지가 주소를 바꾸면 Electron이 가려진 팝업에도 포커스를 준다.
+    popup.emit('focus')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.window.webContents.focus).toHaveBeenCalledOnce()
+
     mocks.content.focus.mockClear()
     popup.contents.close()
     expect(mocks.content.focus).not.toHaveBeenCalled()
     expect(lastState()).toMatchObject({ panelOpen: true, popupOpen: false })
+  })
+
+  it('gives focus back to the top popup when a page behind it navigates', async () => {
+    const settle = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve))
+    const login = openPopup()
+    const verify = openPopup('https://identity.example/verify', login.openHandler)
+    verify.contents.focus.mockClear()
+    verify.emit('focus')
+    await settle()
+    expect(verify.contents.focus).not.toHaveBeenCalled()
+
+    mocks.contentEvents.emit('focus')
+    await settle()
+    expect(verify.contents.focus).toHaveBeenCalledTimes(1)
+    login.emit('focus')
+    await settle()
+    expect(verify.contents.focus).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes a popup off the screen at once even if its page is slow to close', () => {
+    const popup = openPopup()
+    popup.contents.close.mockImplementation(() => undefined)
+    action('closePopup')
+    expect(mocks.window.contentView.removeChildView).toHaveBeenLastCalledWith(popup.view)
+    expect(lastState().popupOpen).toBe(false)
+  })
+
+  it('reloads the popup on screen, not the site that waits for its result', () => {
+    const popup = openPopup()
+    action('reload')
+    popup.emit('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', key: 'F5' })
+    expect(popup.contents.reload).toHaveBeenCalledTimes(2)
+    expect(mocks.content.reload).not.toHaveBeenCalled()
+    expect(lastState().popupOpen).toBe(true)
+  })
+
+  it('handles launcher shortcuts and blocks zoom inside a popup', () => {
+    const popup = openPopup()
+    const press = (input: Record<string, unknown>): ReturnType<typeof vi.fn> => {
+      const preventDefault = vi.fn()
+      popup.emit('before-input-event', { preventDefault }, { type: 'keyDown', ...input })
+      return preventDefault
+    }
+    expect(press({ key: 'a' })).not.toHaveBeenCalled()
+    expect(press({ key: '-', control: true })).toHaveBeenCalledOnce()
+    expect(press({ key: 'F6' })).toHaveBeenCalledOnce()
+    expect(mocks.window.webContents.focus).toHaveBeenCalledOnce()
+    expect(press({ key: 'Home', alt: true })).toHaveBeenCalledOnce()
+    expect(popup.contents.close).toHaveBeenCalledOnce()
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(HOME_URL)
+  })
+
+  it('closes only the settings when "close window" is pressed over a hidden popup', () => {
+    const popup = openPopup()
+    action('togglePanel')
+    action('closePopup')
+    expect(lastState()).toMatchObject({ panelOpen: false, popupOpen: true })
+    expect(popup.contents.close).not.toHaveBeenCalled()
+  })
+
+  it('closes popups that crashed together with the site', () => {
+    const popup = openPopup()
+    mocks.contentEvents.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(popup.contents.close).toHaveBeenCalledOnce()
+    action('retry')
+    expect(lastState()).toMatchObject({ error: null, popupOpen: false })
+  })
+
+  it('keeps settings and quitting usable after the site page is gone', () => {
+    mocks.content.isDestroyed.mockReturnValue(true)
+    action('togglePanel')
+    expect(lastState().panelOpen).toBe(true)
+    action('quit')
+    action('confirmQuit')
+    expect(mocks.app.quit).toHaveBeenCalledOnce()
   })
 
   it('does not let a popup page resize the main window', () => {
@@ -854,15 +945,38 @@ describe('repainting under Proton', () => {
 
     const popup = openPopup()
     paints()
+    const press = { type: 'mouseDown' }
     for (const input of [
-      (): void => mocks.toolbarEvents.emit('input-event', {}),
-      (): void => mocks.contentEvents.emit('input-event', {}),
-      (): void => popup.emit('input-event', {}),
+      (): void => mocks.toolbarEvents.emit('input-event', {}, press),
+      (): void => mocks.contentEvents.emit('input-event', {}, press),
+      (): void => popup.emit('input-event', {}, press),
       (): void => mocks.windowEvents.emit('focus')
     ]) {
       input()
       expect(paints()).toBe(3)
     }
+    mocks.contentEvents.emit('input-event', {}, { type: 'mouseMove' })
+    expect(paints()).toBe(0)
+  })
+
+  it('also draws now and then under Proton, but not while the game runs or after closing', () => {
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/x')
+    createWindow()
+    vi.unstubAllEnvs()
+    vi.advanceTimersByTime(3000)
+    expect(paints()).toBe(3)
+
+    const [listener] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
+    listener(true)
+    vi.advanceTimersByTime(3000)
+    expect(paints()).toBe(0)
+    listener(false)
+    vi.advanceTimersByTime(3000)
+    expect(paints()).toBeGreaterThan(0)
+
+    mocks.windowEvents.emit('closed')
+    expect(paints()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('never draws on a closed window', () => {
@@ -888,6 +1002,7 @@ describe('Steam keyboard', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
   })
 
@@ -949,37 +1064,52 @@ describe('Steam keyboard', () => {
     expect(mocks.shell.openExternal).toHaveBeenCalledTimes(3)
   })
 
-  it('opens from a login popup and closes after Enter or when the popup closes', () => {
+  it('closes after the text is done or when the last popup closes', () => {
+    vi.useFakeTimers()
+    const login = { senderFrame: { url: 'https://accounts.kakao.com/login' } }
     const popup = openPopup()
-    popup.ipc('launcher:text-focus', { senderFrame: { url: 'https://accounts.kakao.com/login' } })
-    expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_URL)
-    popup.emit(
-      'before-input-event',
-      { preventDefault: vi.fn() },
-      { type: 'keyDown', key: 'Enter', alt: false, control: false }
-    )
-    expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
-
-    popup.ipc('launcher:text-focus', { senderFrame: { url: 'https://accounts.kakao.com/login' } })
-    expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_URL)
+    popup.ipc('launcher:text-focus', login)
+    popup.ipc('launcher:text-done')
+    vi.runAllTimers()
+    popup.ipc('launcher:text-focus', login)
     popup.contents.close()
-    expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
-    expect(mocks.shell.openExternal).toHaveBeenCalledTimes(4)
+    vi.runAllTimers()
+    focusFrom('https://accounts.kakao.com/login')
+    siteIpc('launcher:text-done')({})
+    vi.runAllTimers()
+    expect(mocks.shell.openExternal.mock.calls.flat()).toEqual([
+      KEYBOARD_URL,
+      KEYBOARD_CLOSE_URL,
+      KEYBOARD_URL,
+      KEYBOARD_CLOSE_URL,
+      KEYBOARD_URL,
+      KEYBOARD_CLOSE_URL
+    ])
   })
 
-  it('closes after Enter on the site and never closes a keyboard it did not open', () => {
-    const enter = (): void =>
-      mocks.contentEvents.emit(
-        'before-input-event',
-        { preventDefault: vi.fn() },
-        { type: 'keyDown', key: 'Enter', alt: false, control: false }
-      )
-    enter()
-    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  it('stays open when Enter moves on to the next field', () => {
+    vi.useFakeTimers()
     focusFrom('https://accounts.kakao.com/login')
-    enter()
-    enter()
-    expect(mocks.shell.openExternal.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL]])
+    siteIpc('launcher:text-done')({})
+    focusFrom('https://accounts.kakao.com/login')
+    vi.runAllTimers()
+    expect(mocks.shell.openExternal.mock.calls).toEqual([[KEYBOARD_URL]])
+  })
+
+  it('closes with the settings, quit, Back and Home, but not a keyboard it did not open', () => {
+    vi.useFakeTimers()
+    for (const leave of ['togglePanel', 'quit', 'back', 'home']) {
+      action(leave)
+      vi.runAllTimers()
+    }
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+    for (const leave of ['togglePanel', 'quit', 'back', 'home']) {
+      focusFrom('https://accounts.kakao.com/login')
+      action(leave)
+      vi.runAllTimers()
+      expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
+    }
+    expect(mocks.shell.openExternal).toHaveBeenCalledTimes(8)
   })
 })
 

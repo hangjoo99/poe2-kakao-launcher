@@ -16,10 +16,14 @@ export function isKeyboardOrigin(url: string): boolean {
   }
 }
 
+export function isSteamProton(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.STEAM_COMPAT_DATA_PATH)
+}
+
 // Steam Proton에서 실행 중이고 데스크톱 모드(KDE)가 아닐 때만 자동으로 연다.
 // 일반 Windows PC나 데스크톱 모드에서는 물리 키보드를 쓰므로 방해하지 않는다.
 export function shouldAutoOpenKeyboard(env: Record<string, string | undefined>): boolean {
-  if (!env.STEAM_COMPAT_DATA_PATH) return false
+  if (!isSteamProton(env)) return false
   return env.XDG_CURRENT_DESKTOP?.toUpperCase() !== 'KDE'
 }
 
@@ -28,6 +32,10 @@ export interface SteamKeyboard {
   // 런처가 연 키보드가 있을 때만 닫는다. STEAM + X로 직접 연 키보드는 건드리지 않는다.
   dismiss: () => void
 }
+
+// Enter를 누르면 페이지가 바로 다음 칸으로 넘어가기도 한다. 그때는 키보드를 닫지 않고 그대로 둔다.
+// 닫기와 열기를 연달아 보내면 Proton에서 순서가 뒤바뀌어 키보드가 닫힌 채로 남을 수 있기 때문이다.
+export const DISMISS_DELAY_MS = 400
 
 // 입력칸을 옮길 때마다 요청이 몰리지 않도록 자동 요청은 일정 간격으로 줄인다. 실패해도 런처 동작에는 영향이 없다.
 // 키보드가 떠 있으면 다른 버튼이 눌리지 않으므로, 입력을 마치면(Enter, 로그인 창 닫힘) 바로 닫는다.
@@ -39,23 +47,30 @@ export function createSteamKeyboard(
 ): SteamKeyboard {
   let last = -Infinity
   let opened = false
-  const send = (url: string): void => {
-    open(url).catch((error: unknown) => warn('Unable to reach the Steam keyboard:', error))
-  }
+  let closing: ReturnType<typeof setTimeout> | undefined
   return {
     request: ({ force = false } = {}): void => {
+      clearTimeout(closing)
       const time = now()
       if (!force && time - last < minGapMs) return
       last = time
       opened = true
-      send(KEYBOARD_URL)
+      open(KEYBOARD_URL).catch((error: unknown) => {
+        opened = false
+        warn('Unable to open the Steam keyboard:', error)
+      })
     },
     dismiss: (): void => {
-      if (!opened) return
-      opened = false
-      // Enter를 누르면 바로 다음 칸으로 넘어가기도 한다. 그때 키보드가 다시 열리도록 간격 제한을 푼다.
-      last = -Infinity
-      send(KEYBOARD_CLOSE_URL)
+      clearTimeout(closing)
+      closing = setTimeout(() => {
+        if (!opened) return
+        opened = false
+        // 닫은 뒤 다시 칸을 누르면 간격 제한 없이 바로 열려야 한다.
+        last = -Infinity
+        open(KEYBOARD_CLOSE_URL).catch((error: unknown) =>
+          warn('Unable to close the Steam keyboard:', error)
+        )
+      }, DISMISS_DELAY_MS)
     }
   }
 }

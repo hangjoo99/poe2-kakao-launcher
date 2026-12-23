@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  DISMISS_DELAY_MS,
   KEYBOARD_CLOSE_URL,
   KEYBOARD_URL,
   createSteamKeyboard,
@@ -47,6 +48,14 @@ describe('shouldAutoOpenKeyboard', () => {
 })
 
 describe('createSteamKeyboard', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('requests the Steam keyboard URL and throttles automatic repeats', () => {
     const open = vi.fn(() => Promise.resolve())
     let time = 10_000
@@ -72,20 +81,51 @@ describe('createSteamKeyboard', () => {
     const open = vi.fn(() => Promise.resolve())
     const keyboard = createSteamKeyboard(open, () => 10_000, 1500)
     keyboard.dismiss()
+    vi.runAllTimers()
     expect(open).not.toHaveBeenCalled()
     keyboard.request()
     keyboard.dismiss()
     keyboard.dismiss()
+    vi.runAllTimers()
+    keyboard.dismiss()
+    vi.runAllTimers()
     expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL]])
   })
 
-  it('opens again for the next field right after it was closed', () => {
+  it('stays open when the next field is focused right after Enter', () => {
+    const open = vi.fn(() => Promise.resolve())
+    let time = 10_000
+    const keyboard = createSteamKeyboard(open, () => time, 1500)
+    keyboard.request()
+    // 간격 제한에 걸리는 빠른 이동과 걸리지 않는 느린 이동 모두 닫지 않아야 한다.
+    for (const typing of [500, 5000]) {
+      time += typing
+      keyboard.dismiss()
+      vi.advanceTimersByTime(DISMISS_DELAY_MS - 1)
+      keyboard.request()
+      vi.runAllTimers()
+    }
+    expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_URL]])
+  })
+
+  it('opens without waiting for a field touched right after it was closed', () => {
     const open = vi.fn(() => Promise.resolve())
     const keyboard = createSteamKeyboard(open, () => 10_000, 1500)
     keyboard.request()
     keyboard.dismiss()
+    vi.runAllTimers()
     keyboard.request()
     expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL], [KEYBOARD_URL]])
+  })
+
+  it('does not try to close a keyboard that failed to open', async () => {
+    const open = vi.fn(() => Promise.reject(new Error('no handler')))
+    const keyboard = createSteamKeyboard(open, () => 0, 1500, vi.fn())
+    keyboard.request()
+    await vi.advanceTimersByTimeAsync(0)
+    keyboard.dismiss()
+    await vi.runAllTimersAsync()
+    expect(open).toHaveBeenCalledOnce()
   })
 
   it('swallows an open failure with a warning', async () => {

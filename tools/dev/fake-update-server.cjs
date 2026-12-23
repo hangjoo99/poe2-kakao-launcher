@@ -9,6 +9,7 @@
 //        POE2L_TEST_UPDATE_FEED=http://127.0.0.1:8765/ok electron .
 //   주소 끝: /ok 새 버전(9.9.9) 있음 · /same 같은 버전 · /broken 서버 오류
 //   이 환경변수는 testfeed 빌드에서만 읽히고, 127.0.0.1 / localhost / [::1] 주소만 받는다.
+//   설치 파일로 만들 때는 electron-builder에 -c.extraMetadata.version=0.1.14 를 붙인다. 네 자리 버전은 업데이터가 거부한다.
 //   일반 시험 빌드(--mode test)와 배포 설치 파일에는 이 기능이 들어가지 않는다.
 const http = require('http')
 const crypto = require('crypto')

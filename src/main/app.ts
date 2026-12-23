@@ -1,12 +1,26 @@
-import { app, BrowserWindow, WebContentsView, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  WebContentsView,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  shell
+} from 'electron'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { isLaunchUrl } from './launchUrl'
-import { createSteamKeyboard, isKeyboardOrigin, shouldAutoOpenKeyboard } from './keyboard'
+import {
+  createSteamKeyboard,
+  isKeyboardOrigin,
+  isSteamProton,
+  shouldAutoOpenKeyboard
+} from './keyboard'
 import { createPopupStack } from './popups'
-import { createRepainter } from './repaint'
+import { IDLE_REPAINT_MS, createRepainter } from './repaint'
 import {
   onGameRunningChange,
   poe2Launch,
@@ -82,6 +96,9 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
+
+// 글자 입력을 마치고 다른 화면으로 가는 조작. 런처가 연 키보드가 있으면 함께 닫는다.
+const LEAVING_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'togglePanel', 'quit']
 
 const GAMEPAD_ACTIONS: readonly ToolbarAction[] = [
   'back',
@@ -161,16 +178,26 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const content = new WebContentsView({
     webPreferences: {
       preload: join(__dirname, REMOTE_PRELOAD),
-      sandbox: false,
+      sandbox: true,
       zoomFactor: ZOOM_FACTOR
     }
   })
   const web = content.webContents
   mainWindow.contentView.addChildView(content)
 
-  const repainter = createRepainter(() => {
+  const repaint = (): void => {
     if (!mainWindow.isDestroyed()) mainWindow.webContents.invalidate()
-  })
+  }
+  const repainter = createRepainter(repaint)
+  const idleRepaint = isSteamProton(process.env)
+    ? setInterval(() => {
+        if (!state.gameRunning) repaint()
+      }, IDLE_REPAINT_MS)
+    : undefined
+  // 누르기, 글자 입력, 십자키 이동도 화면을 바꾼다. 포인터가 움직이기만 할 때는 제외한다.
+  const onActivity = (_event: Electron.Event, input: Electron.InputEvent): void => {
+    if (!input.type.endsWith('Move')) repainter.request()
+  }
 
   const siteArea = (): Electron.Rectangle => {
     const { width, height } = mainWindow.getContentBounds()
@@ -188,22 +215,35 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const popupWindowOptions: Electron.BrowserWindowConstructorOptions = {
     webPreferences: {
       preload: join(__dirname, REMOTE_PRELOAD),
-      // 사이트 화면과 같은 설정. 주소가 바뀌어도 preload(입력칸 포커스 알림)가 유지되도록 명시한다.
-      sandbox: false
+      // 사이트, 팝업, 팝업이 여는 창의 sandbox 값은 모두 같아야 한다. 다르면 Electron이 두 창의 연결(opener)을
+      // 끊어서, 본인 확인 창이 결과를 로그인 창에 돌려주지 못한다. 지정하지 않은 창은 켜진 것으로 본다.
+      sandbox: true
     }
+  }
+
+  // 페이지는 주소가 바뀔 때 스스로 포커스를 가져간다. 화면에 보이는 쪽이 포커스를 갖도록 바로잡는다.
+  // 그대로 두면 글자가 가려진 페이지로 들어가고, 게임패드로 설정창을 누를 수 없다.
+  const visiblePage = (): Electron.WebContents => popups.top() ?? web
+  const focusVisible = (): void => {
+    if (mainWindow.isDestroyed()) return
+    const contents = siteVisible() ? visiblePage() : mainWindow.webContents
+    if (!contents.isDestroyed()) contents.focus()
+  }
+  const keepFocus = (contents: Electron.WebContents): void => {
+    if (!siteVisible() || contents !== visiblePage()) setImmediate(focusVisible)
   }
 
   const popups = createPopupStack(mainWindow, {
     area: siteArea,
     onTextFocus,
-    onActivity: repainter.request,
-    onInput: (event, input, close) => {
-      if (input.type !== 'keyDown') return
-      if (input.key === 'Enter') keyboard.dismiss()
-      if (input.key === 'Escape' || shortcutFor(input) === 'back') {
+    onTextDone: keyboard.dismiss,
+    onActivity,
+    onFocus: keepFocus,
+    onInput: (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
         event.preventDefault()
-        close()
-      }
+        runAction('back')
+      } else onInput(event, input)
     },
     // 본인 확인처럼 로그인 창이 새 창을 열고 스스로 닫혀도 새 창은 남아 있어야 한다.
     onWindowOpen: (url) => ({
@@ -214,7 +254,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     }),
     onChange: () => {
       if (popups.count() === 0) keyboard.dismiss()
-      if (siteVisible() && !web.isDestroyed()) (popups.top() ?? web).focus()
+      if (siteVisible()) focusVisible()
       publish()
     }
   })
@@ -227,9 +267,10 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   mainWindow.on('resize', layout)
 
   const publish = (): void => {
-    if (mainWindow.isDestroyed() || web.isDestroyed()) return
+    if (mainWindow.isDestroyed()) return
     state.popupOpen = popups.count() > 0
-    content.setVisible(siteVisible())
+    // 사이트 화면이 사라진 뒤에도 설정과 종료는 쓸 수 있어야 한다.
+    if (!web.isDestroyed()) content.setVisible(siteVisible())
     popups.setVisible(siteVisible())
     mainWindow.webContents.send('launcher:state', state)
     repainter.request()
@@ -310,6 +351,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       return
     }
     if (action === 'selectInstall') return
+    if (LEAVING_ACTIONS.includes(action)) keyboard.dismiss()
     // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다. 설정 버튼은 바로 설정창으로 넘어간다.
     if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
       state.quitPrompt = null
@@ -318,8 +360,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         return
       }
     }
-    // 설정창에서 뒤로를 누르면 설정창만 닫고, 뒤에 있는 사이트와 로그인 창은 그대로 둔다.
-    if (state.panelOpen && action === 'back') {
+    // 설정창에서 뒤로나 창 닫기를 누르면 설정창만 닫고, 뒤에 있는 사이트와 로그인 창은 그대로 둔다.
+    if (state.panelOpen && (action === 'back' || action === 'closePopup')) {
       state.panelOpen = false
       publish()
       return
@@ -369,7 +411,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
           load(retryUrl)
         } else {
           state.error = null
-          web.reload()
+          // 지금 보이는 페이지를 새로 고친다. 팝업을 연 사이트를 새로 고치면 로그인 결과를 받을 곳이 사라진다.
+          visiblePage().reload()
         }
         break
       case 'focusToolbar':
@@ -378,7 +421,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       case 'openKeyboard':
         keyboard.request({ force: true })
         // 툴바 버튼을 누르면 입력칸이 포커스를 잃는다. 글자가 입력칸으로 가도록 사이트로 돌려준다.
-        if (siteVisible()) (popups.top() ?? web).focus()
+        if (siteVisible()) focusVisible()
         break
       case 'setAutoKeyboard':
         if (typeof value === 'boolean') {
@@ -450,7 +493,6 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     }
   }
   web.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.key === 'Enter') keyboard.dismiss()
     if (!pendingInstall) onInput(event, input)
   })
   mainWindow.webContents.on('before-input-event', onInput)
@@ -467,6 +509,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (details.reason === 'clean-exit') return
     retryUrl = web.getURL() || HOME_URL
     state.error = { kind: 'crash', description: details.reason }
+    // 같은 주소의 팝업은 사이트와 함께 죽는다. 남겨 두면 다시 시도한 뒤에 빈 화면으로 사이트를 가린다.
+    popups.closeAll()
     publish()
   })
   web.on('did-navigate', () => {
@@ -478,12 +522,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   web.on('did-navigate-in-page', publish)
 
   web.ipc.on('launcher:text-focus', onTextFocus)
+  web.ipc.on('launcher:text-done', keyboard.dismiss)
+  web.on('focus', () => keepFocus(web))
   // 사이트 페이지가 window.close()를 불러도 런처가 꺼지지 않게 한다. 브라우저의 일반 탭과 같은 동작이다.
   web.ipc.on('launcher:close-request', () => console.info('Ignored window.close() from the site'))
   web.on('content-bounds-updated', (event) => event.preventDefault())
-  // 누르기, 글자 입력, 십자키 이동도 화면을 바꾼다.
-  web.on('input-event', repainter.request)
-  mainWindow.webContents.on('input-event', repainter.request)
+  web.on('input-event', onActivity)
+  mainWindow.webContents.on('input-event', onActivity)
   mainWindow.on('focus', repainter.request)
 
   // Proton에서는 이 신호가 두 번 올 수 있다. 두 번째에 창을 다시 앞으로 띄우거나 업데이트를 또 확인하지 않는다.
@@ -513,6 +558,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     finishInstallPicker({ kind: 'cancel' })
     stopWatchingGame()
     repainter.stop()
+    clearInterval(idleRepaint)
     popups.closeAll()
     if (!web.isDestroyed()) web.close()
   })
@@ -609,6 +655,9 @@ export function initializeApp(
     app.on('browser-window-created', (_, window) => {
       optimizer.watchWindowShortcuts(window)
     })
+
+    // 기본 메뉴의 단축키(Ctrl+W 등)가 종료 확인 없이 런처를 닫지 않게 한다. 복사와 붙여넣기는 메뉴 없이도 된다.
+    if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
     // IPC test
     ipcMain.on('ping', () => console.log('pong'))

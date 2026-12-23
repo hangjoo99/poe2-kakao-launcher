@@ -7,7 +7,7 @@ import {
 } from '../updater'
 
 const updater = vi.hoisted(() => ({
-  on: vi.fn<(event: string, handler: (value?: unknown) => void) => void>(),
+  on: vi.fn<(event: string, handler: (...args: unknown[]) => void) => void>(),
   checkForUpdates: vi.fn<() => Promise<unknown>>(),
   checkForUpdatesPromise: null as Promise<unknown> | null,
   netSession: { closeAllConnections: vi.fn(() => Promise.resolve()) }
@@ -67,12 +67,14 @@ describe('update check timeout', () => {
     vi.useRealTimers()
   })
 
-  it('cuts a check that never answers and reports one server failure reason', async () => {
+  it('cuts a check that never answers and keeps the late failure out of the next result', async () => {
     let fail: (error: Error) => void = () => undefined
-    updater.checkForUpdates.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    updater.checkForUpdates.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
     const onStatus = vi.fn()
     const handlers = createUpdaterHandlers(log)
     handlers.registerListeners(onStatus)
+    const emit = (event: string, ...args: unknown[]): void =>
+      updater.on.mock.calls.find(([name]) => name === event)![1](...args)
     handlers.checkNow()
 
     await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1)
@@ -81,16 +83,34 @@ describe('update check timeout', () => {
     expect(updater.netSession.closeAllConnections).toHaveBeenCalledOnce()
     expect(onStatus).toHaveBeenLastCalledWith({ phase: 'error', reason: 'server', manual: true })
 
-    // 연결을 끊으면 electron-updater도 오류를 알린다. '인터넷 연결' 안내로 바뀌면 안 된다.
-    const closed = new Error('net::ERR_CONNECTION_CLOSED')
-    updater.on.mock.calls.find(([event]) => event === 'error')![1](closed)
-    fail(closed)
+    updater.checkForUpdates.mockResolvedValueOnce({})
+    handlers.checkNow()
+    emit('update-not-available')
+    expect(onStatus).toHaveBeenLastCalledWith({ phase: 'latest' })
+
+    // 포기한 첫 요청의 연결이 뒤늦게 끊긴다.
+    const late = new Error('net::ERR_EMPTY_RESPONSE')
+    emit('error', late, `Cannot check for updates: ${late.message}`)
+    fail(late)
     await vi.advanceTimersByTimeAsync(0)
-    expect(onStatus.mock.calls.map(([status]) => status.reason)).toEqual([
-      'server',
-      'server',
-      'server'
-    ])
+    expect(onStatus).toHaveBeenLastCalledWith({ phase: 'latest' })
+  })
+
+  it('reports why a check failed, also after an earlier timeout, and download failures', async () => {
+    updater.checkForUpdates.mockReturnValueOnce(new Promise(() => undefined))
+    const onStatus = vi.fn()
+    const handlers = createUpdaterHandlers(log)
+    handlers.registerListeners(onStatus)
+    handlers.checkNow()
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS)
+    updater.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    handlers.checkNow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onStatus).toHaveBeenLastCalledWith({ phase: 'error', reason: 'network', manual: true })
+
+    const download = new Error('HttpError: 503')
+    updater.on.mock.calls.find(([name]) => name === 'error')![1](download, 'HttpError: 503')
+    expect(onStatus).toHaveBeenLastCalledWith({ phase: 'error', reason: 'server', manual: true })
   })
 
   it('forgets the stuck check so that checking again sends a new request', async () => {

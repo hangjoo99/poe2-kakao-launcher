@@ -84,19 +84,15 @@ export function createUpdaterHandlers(
 ): UpdaterHandlers {
   let report: (patch: UpdateStatus) => void = () => undefined
   let manualCheck = false
-  let timedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const { feedUrl } = options
-  // 시간이 넘어 직접 끊은 요청은 '연결 끊김' 오류로 돌아온다. 인터넷 문제가 아니라 서버 문제로 알린다.
-  const reasonOf = (error: unknown): UpdateFailure =>
-    timedOut ? 'server' : classifyUpdateError(error)
 
   const check = (manual: boolean): void => {
     const updater = getAutoUpdater()
-    timedOut = false
+    let expired = false
     clearTimeout(timer)
     const ownTimer = setTimeout(() => {
-      timedOut = true
+      expired = true
       log.error('update check timed out')
       // electron-updater는 진행 중인 확인이 있으면 새로 요청하지 않는다. 연결을 닫아도 이미 보낸 요청은
       // 끝나지 않을 수 있어서, 기억해 둔 확인까지 지워야 '다시 확인'이 새 요청을 보낸다.
@@ -112,7 +108,8 @@ export function createUpdaterHandlers(
       })
       .catch((error: unknown) => {
         log.error('update check failed', error)
-        report({ phase: 'error', reason: reasonOf(error), manual })
+        // 시간이 넘어 포기한 확인은 이미 실패로 알렸다. 뒤늦은 오류가 새로 확인한 결과를 덮지 않게 한다.
+        if (!expired) report({ phase: 'error', reason: classifyUpdateError(error), manual })
       })
       .finally(() => clearTimeout(ownTimer))
   }
@@ -146,9 +143,11 @@ export function createUpdaterHandlers(
         onStatus({ phase: 'downloading', percent: Math.round(progress?.percent ?? 0) })
       })
 
-      updater.on('error', (error) => {
+      updater.on('error', (error, message) => {
         log.error('error', error)
-        onStatus({ phase: 'error', reason: reasonOf(error), manual: manualCheck })
+        // 확인 실패는 check()가 직접 알린다. 여기서는 내려받기 같은 나머지 실패만 알린다.
+        if (message?.startsWith('Cannot check for updates')) return
+        onStatus({ phase: 'error', reason: classifyUpdateError(error), manual: manualCheck })
       })
 
       // 사용 중 강제 재시작을 막기 위해 바로 설치하지 않는다. 사용자가 적용을 누르거나 앱을 종료할 때 설치된다.

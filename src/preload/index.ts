@@ -56,7 +56,19 @@ window.addEventListener(
   true
 )
 
-// 사이트와 로그인 창은 메인 창 안에 있어서, 페이지의 window.close()가 런처 창을 닫아 버린다.
+// 한 줄 입력칸에서 Enter를 누르면 입력이 끝났다고 알린다. 한글을 조합하는 중이거나 여러 줄을 쓰는 칸은 제외한다.
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key !== 'Enter' || event.isComposing || !event.isTrusted) return
+    if (event.target instanceof HTMLInputElement && isTextEntry(event.target)) {
+      ipcRenderer.send('launcher:text-done')
+    }
+  },
+  true
+)
+
+// 사이트와 로그인 창은 메인 창 안에 있다. 사이트가 window.close()를 부르면 화면이 사라져 런처를 쓸 수 없게 된다.
 // 런처에 요청만 보내고 어떤 화면을 닫을지는 런처가 정한다.
 if (process.contextIsolated) {
   contextBridge.executeInMainWorld({

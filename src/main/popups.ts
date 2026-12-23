@@ -4,6 +4,7 @@ import {
   type BrowserWindowConstructorOptions,
   type Event,
   type Input,
+  type InputEvent,
   type IpcMainEvent,
   type Rectangle,
   type WebContents,
@@ -14,9 +15,12 @@ export interface PopupHooks {
   // 사이트가 놓이는 영역(툴바 아래). 팝업도 같은 자리에 겹쳐 놓는다.
   area: () => Rectangle
   onTextFocus: (event: IpcMainEvent) => void
-  onInput: (event: Event, input: Input, close: () => void) => void
+  onTextDone: () => void
+  onInput: (event: Event, input: Input) => void
   // 누르기나 글자 입력처럼 화면이 바뀔 만한 일이 있을 때 부른다.
-  onActivity: () => void
+  onActivity: (event: Event, input: InputEvent) => void
+  // 팝업이 포커스를 가져갈 때마다 부른다. 뒤에 가려진 팝업도 주소가 바뀌면 포커스를 가져간다.
+  onFocus: (contents: WebContents) => void
   // 팝업 안에서 다시 여는 창을 어떻게 열지 정한다.
   onWindowOpen: (url: string) => WindowOpenHandlerResponse
   // 팝업이 열리거나 닫힐 때마다 부른다.
@@ -47,6 +51,8 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
   const closeTop = (): boolean => {
     const popup = popups.pop()
     if (!popup) return false
+    // 페이지는 조금 뒤에 닫힌다. 응답이 없는 페이지도 화면을 가리지 않게 먼저 떼어 낸다.
+    if (!window.isDestroyed()) window.contentView.removeChildView(popup.view)
     if (!popup.contents.isDestroyed()) popup.contents.close()
     return true
   }
@@ -67,13 +73,14 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
       window.contentView.addChildView(view)
       sync()
 
-      const close = (): void => {
-        if (!contents.isDestroyed()) contents.close()
-      }
       contents.ipc.on('launcher:text-focus', hooks.onTextFocus)
-      contents.ipc.on('launcher:close-request', close)
-      contents.on('before-input-event', (event, input) => hooks.onInput(event, input, close))
+      contents.ipc.on('launcher:text-done', hooks.onTextDone)
+      contents.ipc.on('launcher:close-request', () => {
+        if (!contents.isDestroyed()) contents.close()
+      })
+      contents.on('before-input-event', hooks.onInput)
       contents.on('input-event', hooks.onActivity)
+      contents.on('focus', () => hooks.onFocus(contents))
       // 페이지가 창 크기를 바꾸려 하면 메인 창이 대신 바뀌므로 막는다.
       contents.on('content-bounds-updated', (event) => event.preventDefault())
       contents.setWindowOpenHandler(({ url }) => hooks.onWindowOpen(url))
@@ -85,7 +92,6 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
         sync()
         hooks.onChange()
       })
-      contents.focus()
       hooks.onChange()
       return contents
     },
