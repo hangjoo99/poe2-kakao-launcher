@@ -191,11 +191,15 @@ function initKeyboard(): void {
     if (event.button === 0) keyInput.down(keyAt(event), event.clientX, event.clientY)
   })
   keyboard.addEventListener('pointermove', (event) => {
-    if (event.buttons & 1) keyInput.move(keyAt(event), event.clientX, event.clientY)
+    if (!(event.buttons & 1)) keyInput.up()
+    keyInput.move(keyAt(event), event.clientX, event.clientY)
   })
-  for (const type of ['pointerup', 'pointercancel', 'blur']) {
-    window.addEventListener(type, keyInput.up)
+  // 툴바에서 누르기 시작해 키보드로 끌어온 것은 키를 누른 것이 아니다. 키보드보다 먼저 받아서 앞의 누르기를 끝낸다.
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+    window.addEventListener(type, keyInput.up, true)
   }
+  // Enter를 넣으면 페이지가 포커스를 가져간다. 손은 아직 닿아 있을 수 있다.
+  window.addEventListener('blur', keyInput.stop)
 }
 
 function init(): void {

@@ -188,19 +188,28 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const keyboard = (): KeyboardControl =>
     state.keyboardType === 'steam' ? steamKeyboard : launcherKeyboard
   // 로그인·인증 페이지의 입력칸에 포커스가 가면 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
-  const onTextFocus = (event: Electron.IpcMainEvent, returned?: unknown): void => {
+  // 가려진 페이지도 스스로 입력칸을 고르거나 옮겨 갈 수 있다. 화면에 보이는 페이지의 알림만 듣는다.
+  const onTextFocus = (
+    contents: Electron.WebContents,
+    event: Electron.IpcMainEvent,
+    returned?: unknown
+  ): void => {
+    if (!siteVisible() || contents !== visiblePage()) return
     // 자동으로 열지 않는 경우에도, 직접 연 키보드가 다음 칸으로 넘어간 뒤에 닫히면 안 된다.
     keyboard().keep()
     if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
     if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
     keyboard().request({ returned: returned === true })
   }
-  const onTextDone = (): void => keyboard().dismiss()
+  const onTextDone = (contents: Electron.WebContents): void => {
+    if (siteVisible() && contents === visiblePage()) keyboard().dismiss()
+  }
   // Steam 키보드가 떠 있으면 페이지가 눌리지 않으므로 런처 키보드만 닫으면 된다.
   const onTextLeave = (contents: Electron.WebContents): void => {
     if (contents !== visiblePage()) return
     // 선택 상자를 누르거나 링크를 끌면 손을 뗀 신호가 오지 않는다. 여기까지 왔으면 누르기는 끝났다.
     launcherKeyboard.hold(false)
+    launcherKeyboard.forget()
     launcherKeyboard.dismiss()
   }
 
@@ -360,7 +369,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         .then(() => typeIntoFrame(page, key))
         .catch(() => console.warn('Unable to type into the embedded page'))
       // iframe에는 입력이 끝났다고 알려 줄 preload가 없다.
-      if (key === 'Enter') onTextDone()
+      if (key === 'Enter') onTextDone(page)
     } else keyEvents(key).forEach((event) => page.sendInputEvent(event))
     repainter.request()
   }
@@ -370,8 +379,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     state.popupOpen = popups.count() > 0
     // 설정이나 종료 확인처럼 페이지를 가리는 화면이 뜨면 키보드도 치운다.
     if (state.keyboardOpen && !siteVisible()) {
-      state.keyboardOpen = false
-      layout()
+      launcherKeyboard.close()
+      return
     }
     // 사이트 화면이 사라진 뒤에도 설정과 종료는 쓸 수 있어야 한다.
     if (!web.isDestroyed()) content.setVisible(siteVisible())
@@ -461,7 +470,10 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       launcherKeyboard.close()
       return
     }
-    if (LEAVING_ACTIONS.includes(action)) keyboard().dismiss()
+    if (LEAVING_ACTIONS.includes(action)) {
+      keyboard().dismiss()
+      launcherKeyboard.close()
+    }
     // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다. 설정 버튼은 바로 설정창으로 넘어간다.
     if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
       state.quitPrompt = null
@@ -654,8 +666,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
   web.on('did-navigate-in-page', publish)
 
-  web.ipc.on('launcher:text-focus', onTextFocus)
-  web.ipc.on('launcher:text-done', onTextDone)
+  web.ipc.on('launcher:text-focus', (event, returned) => onTextFocus(web, event, returned))
+  web.ipc.on('launcher:text-done', () => onTextDone(web))
   web.ipc.on('launcher:text-leave', () => onTextLeave(web))
   web.on('focus', () => keepFocus(web))
   // 사이트 페이지가 window.close()를 불러도 런처가 꺼지지 않게 한다. 브라우저의 일반 탭과 같은 동작이다.

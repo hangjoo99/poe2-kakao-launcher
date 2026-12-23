@@ -1218,11 +1218,17 @@ describe('Steam keyboard', () => {
       vi.runAllTimers()
     }
     expect(mocks.shell.openExternal).not.toHaveBeenCalled()
-    for (const leave of ['togglePanel', 'quit', 'back', 'home']) {
+    for (const [leave, uncover] of [
+      ['togglePanel', 'togglePanel'],
+      ['quit', 'cancelQuit'],
+      ['back'],
+      ['home']
+    ]) {
       focusFrom('https://accounts.kakao.com/login')
       action(leave)
       vi.runAllTimers()
       expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
+      if (uncover) action(uncover)
     }
     expect(mocks.shell.openExternal).toHaveBeenCalledTimes(8)
   })
@@ -1259,7 +1265,7 @@ describe('launcher keyboard', () => {
     expect(siteHeight()).toBe(FULL - KEYBOARD_HEIGHT)
     const popup = openPopup()
     expect(popup.view.setBounds.mock.calls[0][0]).toMatchObject({ height: FULL - KEYBOARD_HEIGHT })
-    siteIpc('launcher:text-done')({})
+    popup.ipc('launcher:text-done')
     settle()
     expect(isOpen()).toBe(false)
     expect(siteHeight()).toBe(FULL)
@@ -1290,9 +1296,86 @@ describe('launcher keyboard', () => {
     settle()
     expect(isOpen()).toBe(true)
 
+    // Enter로 새 페이지가 뜨고, 그 페이지가 바로 다음 칸을 고른다.
+    popup.ipc('launcher:text-done')
+    vi.advanceTimersByTime(100)
+    popup.emit('did-navigate')
+    vi.advanceTimersByTime(100)
+    popup.ipc('launcher:text-focus', LOGIN)
+    settle()
+    expect(isOpen()).toBe(true)
+
     popup.ipc('launcher:text-leave')
     settle()
     expect(isOpen()).toBe(false)
+  })
+
+  it('listens only to the page on screen', () => {
+    const login = openPopup()
+    const verify = openPopup('https://identity.example/verify', login.openHandler)
+    login.ipc('launcher:text-focus', LOGIN)
+    siteIpc('launcher:text-focus')(LOGIN)
+    settle()
+    expect(isOpen()).toBe(false)
+    action('openKeyboard')
+    login.ipc('launcher:text-done')
+    siteIpc('launcher:text-done')({})
+    settle()
+    expect(isOpen()).toBe(true)
+
+    verify.contents.close()
+    settle()
+    action('togglePanel')
+    login.ipc('launcher:text-focus', LOGIN)
+    action('setKeyboardType', 'steam')
+    login.ipc('launcher:text-focus', LOGIN)
+    settle()
+    expect(isOpen()).toBe(false)
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  // 창이나 설정을 닫으면 뒤에 있던 페이지에서 쓰던 칸이 포커스를 되찾는다. 누른 것이 아니다.
+  it('closes at once when leaving, and an old field does not bring it back', () => {
+    const login = openPopup()
+    const returnFocus = (): void => {
+      login.ipc('launcher:text-focus', LOGIN, true)
+      settle()
+    }
+    login.ipc('launcher:text-focus', LOGIN)
+    openPopup('https://identity.example/verify', login.openHandler)
+    action('closePopup')
+    expect(isOpen()).toBe(false)
+    returnFocus()
+    expect(isOpen()).toBe(false)
+
+    for (const [cover, uncover] of [
+      ['togglePanel', 'togglePanel'],
+      ['quit', 'cancelQuit']
+    ]) {
+      login.ipc('launcher:text-focus', LOGIN)
+      expect(isOpen()).toBe(true)
+      action(cover)
+      action(uncover)
+      returnFocus()
+      expect(isOpen()).toBe(false)
+    }
+
+    login.ipc('launcher:text-focus', LOGIN)
+    action('home')
+    expect(isOpen()).toBe(false)
+  })
+
+  // 새 페이지의 첫 칸은 창이 포커스를 받을 때 함께 포커스를 받기도 한다.
+  it('opens for the first field of a new page after the user closed it before', () => {
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', LOGIN)
+    action('openKeyboard')
+    action('home')
+    const again = openPopup()
+    again.emit('did-navigate')
+    again.ipc('launcher:text-focus', LOGIN, true)
+    settle()
+    expect(isOpen()).toBe(true)
   })
 
   it('closes when the visible page moves on, but not when a page behind it does', () => {
@@ -1533,18 +1616,19 @@ describe('launcher keyboard', () => {
         event.type,
         event.key,
         event.text,
+        event.windowsVirtualKeyCode,
         event.modifiers
       ])
     ).toEqual(
       [
-        ['keyDown', 'b', 'b', 0],
-        ['keyUp', 'b', undefined, 0],
-        ['keyDown', '!', '!', 8],
-        ['keyUp', '!', undefined, 8],
-        ['rawKeyDown', 'Backspace', undefined, 0],
-        ['keyUp', 'Backspace', undefined, 0],
-        ['keyDown', 'Enter', '\r', 0],
-        ['keyUp', 'Enter', undefined, 0]
+        ['keyDown', 'b', 'b', 66, 0],
+        ['keyUp', 'b', undefined, 66, 0],
+        ['keyDown', '!', '!', 0, 8],
+        ['keyUp', '!', undefined, 0, 8],
+        ['rawKeyDown', 'Backspace', undefined, 8, 0],
+        ['keyUp', 'Backspace', undefined, 8, 0],
+        ['keyDown', 'Enter', '\r', 13, 0],
+        ['keyUp', 'Enter', undefined, 13, 0]
       ].map((event) => ['Input.dispatchKeyEvent', ...event])
     )
     expect(contents.debugger.detach).toHaveBeenCalledTimes(4)
@@ -1570,7 +1654,7 @@ describe('launcher keyboard', () => {
     warn.mockRestore()
   })
 
-  it('never writes typed keys to the log or the settings', () => {
+  it('never writes typed keys to the log or the settings', async () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
       vi.spyOn(console, name).mockImplementation(() => undefined)
     )
@@ -1590,9 +1674,13 @@ describe('launcher keyboard', () => {
     vi.mocked(updateSettings).mockClear()
     mocks.window.webContents.send.mockClear()
     for (let i = 0; i < 9; i++) type('Z')
-    action('focusToolbar')
-    settle()
+    // 다른 회사 페이지를 담은 iframe으로 가는 길도 본다.
+    const { contents } = openPopup()
+    contents.focusedFrame = { parent: {}, processId: 2 }
+    for (let i = 0; i < 9; i++) type('Z')
+    await vi.advanceTimersByTimeAsync(3000)
     expect(mocks.content.sendInputEvent).toHaveBeenCalledTimes(27)
+    expect(contents.debugger.sendCommand).toHaveBeenCalledTimes(18)
     for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     expect(updateSettings).not.toHaveBeenCalled()
     expect(mocks.window.webContents.send).toHaveBeenCalled()

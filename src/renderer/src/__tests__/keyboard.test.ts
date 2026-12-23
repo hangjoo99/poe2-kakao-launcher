@@ -114,20 +114,124 @@ describe('launcher keyboard touches', () => {
     expect(typed).toEqual(['h', 'a', 'n'])
   })
 
+  // 자판이 바뀌면 대고 있는 손가락 밑의 키도 바뀐다.
+  it('ignores a resting thumb after the other one switched the page', () => {
+    input.down('p', 1000, 590)
+    input.move('Page', 90, 765)
+    expect(shown.page).toBe('symbols')
+    input.move(')', 1002, 589)
+    input.up()
+    input.down('*', 780, 590)
+    input.move('Page', 99, 760)
+    input.move('i', 781, 590)
+    expect(shown.page).toBe('letters')
+    expect(typed).toEqual(['p', '*'])
+  })
+
+  // 어느 손가락을 떼든 손을 뗀 신호가 온다. 남은 손가락은 다음에 누를 때 다시 움직인다.
+  it('tells a thumb that kept resting from one that pressed the same key again', () => {
+    const overlap = (a: { x: number; y: number }): string => {
+      typed.length = 0
+      input.reset()
+      input.down('h', 640, 650)
+      input.move('a', 60, 650)
+      input.up()
+      input.down('n', 760, 710)
+      input.move('a', a.x, a.y)
+      input.up()
+      return typed.join('')
+    }
+    expect(overlap({ x: 62, y: 652 })).toBe('han')
+    expect(overlap({ x: 66, y: 655 })).toBe('hana')
+  })
+
+  it('follows a resting thumb that drifts while nothing is pressed', () => {
+    input.down('h', 640, 650)
+    input.move('a', 60, 650)
+    input.up()
+    for (let x = 60; x <= 90; x += 3) input.move('a', x, 650)
+    input.down('n', 760, 710)
+    input.move('a', 91, 650)
+    expect(typed).toEqual(['h', 'a', 'n'])
+  })
+
+  it('does not erase again under a resting thumb', () => {
+    input.down('Backspace', 1190, 535)
+    input.move('a', 60, 650)
+    input.up()
+    input.down('s', 170, 650)
+    input.move('Backspace', 1191, 535)
+    vi.advanceTimersByTime(5000)
+    expect(typed).toEqual(['Backspace', 'a', 's'])
+  })
+
+  it('keeps the symbols while the page key is held for several of them', () => {
+    input.down('Page', 90, 765)
+    input.move('!', 110, 590)
+    input.up()
+    for (const [i, key] of ['@', '#', '$'].entries()) {
+      input.down(key, 220 + i * 110, 590)
+      input.move('Page', 91, 765)
+      input.up()
+    }
+    expect(shown.page).toBe('symbols')
+    expect(typed).toEqual(['!', '@', '#', '$'])
+  })
+
+  it('types nothing for a press that did not start on the keyboard', () => {
+    input.move('5', 550, 535)
+    input.down('a', 60, 650)
+    input.up()
+    input.move('5', 550, 535)
+    expect(typed).toEqual(['a'])
+  })
+
+  // Enter를 넣으면 페이지가 포커스를 가져가지만 손가락은 아직 닿아 있다.
+  it('still takes the other thumb after losing focus, but stops erasing', () => {
+    input.down('Enter', 1150, 650)
+    input.stop()
+    input.move('a', 60, 650)
+    input.up()
+    input.down('Backspace', 1190, 535)
+    input.stop()
+    vi.advanceTimersByTime(5000)
+    expect(typed).toEqual(['Enter', 'a', 'Backspace'])
+  })
+
   it('does not type the keys a finger slides over', () => {
     input.down('h', 640, 650)
     for (let x = 640; x <= 900; x += 20) input.move(x > 700 ? 'j' : 'h', x, 650)
     expect(typed).toEqual(['h'])
   })
 
-  it('capitalises with Shift held under the other thumb', () => {
+  // Shift를 뗐는지 알 수 없으므로, 대고 있어도 한 글자만 대문자다. 떨린다고 다시 켜지면 안 된다.
+  it('capitalises one letter with Shift held under the other thumb', () => {
     input.down('Shift', 80, 710)
     expect(shown.shift).toBe('once')
     input.move('P', 1100, 590)
-    expect(shown.shift).toBe('off')
     input.move('Shift', 80, 711)
     input.move('p', 1100, 590)
-    expect(typed).toEqual(['P'])
+    input.up()
+    for (const [i, key] of ['o', 'i', 'u'].entries()) {
+      input.down(key, 990 - i * 110, 590)
+      input.up()
+    }
+    input.down('y', 660, 590)
+    input.move('Shift', 81, 711)
+    expect(shown.shift).toBe('off')
+    expect(typed).toEqual(['P', 'o', 'i', 'u', 'y'])
+  })
+
+  it('keeps capitals locked while both thumbs rest', () => {
+    for (let i = 0; i < 2; i++) {
+      input.down('Shift', 80, 710)
+      input.up()
+    }
+    input.down('H', 640, 650)
+    input.move('A', 60, 650)
+    input.move('H', 641, 651)
+    expect(shown.shift).toBe('lock')
+    expect(typed).toEqual(['H', 'A'])
   })
 
   it('keeps erasing while held and stops on release, another key or closing', () => {

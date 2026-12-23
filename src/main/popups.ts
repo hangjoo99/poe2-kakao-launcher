@@ -14,8 +14,8 @@ import {
 export interface PopupHooks {
   // 사이트가 놓이는 영역(툴바 아래). 팝업도 같은 자리에 겹쳐 놓는다.
   area: () => Rectangle
-  onTextFocus: (event: IpcMainEvent, returned?: unknown) => void
-  onTextDone: () => void
+  onTextFocus: (contents: WebContents, event: IpcMainEvent, returned?: unknown) => void
+  onTextDone: (contents: WebContents) => void
   // 입력칸이 아닌 곳을 눌렀거나 다른 페이지로 넘어가서 입력칸이 없어졌을 때 부른다.
   onTextLeave: (contents: WebContents) => void
   onInput: (event: Event, input: Input) => void
@@ -75,8 +75,10 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
       window.contentView.addChildView(view)
       sync()
 
-      contents.ipc.on('launcher:text-focus', hooks.onTextFocus)
-      contents.ipc.on('launcher:text-done', hooks.onTextDone)
+      contents.ipc.on('launcher:text-focus', (event, returned) =>
+        hooks.onTextFocus(contents, event, returned)
+      )
+      contents.ipc.on('launcher:text-done', () => hooks.onTextDone(contents))
       contents.ipc.on('launcher:text-leave', () => hooks.onTextLeave(contents))
       contents.on('did-navigate', () => hooks.onTextLeave(contents))
       contents.ipc.on('launcher:close-request', () => {
@@ -86,7 +88,8 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
       // 다른 회사의 본인 확인 창과 페이지 속 페이지(iframe)에는 preload가 없어 입력이 끝나도 알리지 못한다.
       contents.on('before-input-event', (_event, input) => {
         if (input.type !== 'keyDown' || input.key !== 'Enter' || input.isComposing) return
-        if (!options.webPreferences?.preload || contents.focusedFrame?.parent) hooks.onTextDone()
+        if (!options.webPreferences?.preload || contents.focusedFrame?.parent)
+          hooks.onTextDone(contents)
       })
       contents.on('input-event', hooks.onActivity)
       contents.on('focus', () => hooks.onFocus(contents))
