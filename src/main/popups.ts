@@ -14,7 +14,7 @@ import {
 export interface PopupHooks {
   // 사이트가 놓이는 영역(툴바 아래). 팝업도 같은 자리에 겹쳐 놓는다.
   area: () => Rectangle
-  onTextFocus: (event: IpcMainEvent) => void
+  onTextFocus: (event: IpcMainEvent, returned?: unknown) => void
   onTextDone: () => void
   // 입력칸이 아닌 곳을 눌렀거나 다른 페이지로 넘어가서 입력칸이 없어졌을 때 부른다.
   onTextLeave: (contents: WebContents) => void

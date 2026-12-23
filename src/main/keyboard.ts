@@ -1,4 +1,4 @@
-import type { KeyboardInputEvent } from 'electron'
+import type { KeyboardInputEvent, WebContents } from 'electron'
 
 // 스팀덱 게임 모드에서 글자 입력칸을 누르면 화상 키보드를 띄운다. 런처 키보드(기본)와 Steam 키보드 중에서 고를 수 있다.
 // Steam 키보드는 비 Steam 앱에서 자동으로 열리지 않아서(STEAM + X 필요), 런처가 Steam에 요청한다.
@@ -30,7 +30,8 @@ export function shouldAutoOpenKeyboard(env: Record<string, string | undefined>):
 }
 
 export interface KeyboardControl {
-  request: (options?: { force?: boolean }) => void
+  // force: 사용자가 버튼으로 직접 열었다. returned: 입력칸을 누른 것이 아니라 페이지가 포커스를 되찾았을 뿐이다.
+  request: (options?: { force?: boolean; returned?: boolean }) => void
   // 런처가 연 키보드가 있을 때만 닫는다. STEAM + X로 직접 연 키보드는 건드리지 않는다.
   dismiss: () => void
   // 닫으려던 것만 취소한다. 닫혀 있는 키보드를 열지는 않는다.
@@ -93,8 +94,9 @@ export function createSteamKeyboard(
 }
 
 export interface LauncherKeyboard extends KeyboardControl {
+  // 사용자가 직접 닫는다. 기다리지 않고 바로 닫는다.
   close: () => void
-  // 페이지를 누르기 시작할 때 true, 손을 뗄 때 false
+  // 페이지를 누르기 시작할 때 true, 누르기가 끝났을 때 false
   hold: (pressed: boolean) => void
 }
 
@@ -106,11 +108,17 @@ export const RELEASE_DELAY_MS = 50
 export function createLauncherKeyboard(show: (open: boolean) => void): LauncherKeyboard {
   let held = false
   let pending: boolean | undefined
+  let closedByUser = false
   let closing: ReturnType<typeof setTimeout> | undefined
   let releasing: ReturnType<typeof setTimeout> | undefined
+  const change = (open: boolean): void => {
+    pending = undefined
+    if (open) closedByUser = false
+    show(open)
+  }
   const apply = (open: boolean): void => {
     if (held) pending = open
-    else show(open)
+    else change(open)
   }
   const keep = (): void => {
     clearTimeout(closing)
@@ -118,20 +126,23 @@ export function createLauncherKeyboard(show: (open: boolean) => void): LauncherK
   }
   return {
     keep,
-    request: ({ force = false } = {}): void => {
+    request: ({ force = false, returned = false } = {}): void => {
       keep()
-      // 툴바 버튼으로 열 때는 페이지를 누르고 있지 않다. 끌어서 놓기처럼 손을 뗀 신호가 오지 않은 경우를 푼다.
+      // 직접 닫은 뒤 페이지의 다른 곳을 누르면 쓰던 칸이 포커스를 되찾는다. 그 칸을 누른 것이 아니므로 다시 열지 않는다.
+      if (returned && closedByUser) return
+      // 툴바 버튼으로 열 때는 페이지를 누르고 있지 않다. 손을 뗀 신호를 받지 못한 경우를 푼다.
       if (force) held = false
       apply(true)
     },
     dismiss: (): void => {
-      keep()
+      clearTimeout(closing)
+      pending = undefined
       closing = setTimeout(() => apply(false), DISMISS_DELAY_MS)
     },
     close: (): void => {
       clearTimeout(closing)
-      pending = undefined
-      show(false)
+      closedByUser = true
+      change(false)
     },
     hold: (pressed): void => {
       clearTimeout(releasing)
@@ -141,17 +152,21 @@ export function createLauncherKeyboard(show: (open: boolean) => void): LauncherK
       }
       releasing = setTimeout(() => {
         held = false
-        const open = pending
-        pending = undefined
-        if (open !== undefined) show(open)
+        if (pending !== undefined) change(pending)
       }, RELEASE_DELAY_MS)
     }
   }
 }
 
-// 런처 키보드에서 누른 키를 페이지에 보낼 입력으로 바꾼다. 영문, 숫자, 기호 한 글자와 아래 세 키만 받는다.
-export function keyEvents(key: unknown): KeyboardInputEvent[] | null {
-  if (key === 'Backspace' || key === 'Tab') {
+const SHIFTED = /^[A-Z~!@#$%^&*()_+{}|:"<>?]$/
+
+// 런처 키보드가 보낼 수 있는 키: 영문, 숫자, 기호 한 글자와 지우기, Enter
+export function isKeyboardKey(key: unknown): key is string {
+  return typeof key === 'string' && /^([ -~]|Backspace|Enter)$/.test(key)
+}
+
+export function keyEvents(key: string): KeyboardInputEvent[] {
+  if (key === 'Backspace') {
     return [
       { type: 'keyDown', keyCode: key },
       { type: 'keyUp', keyCode: key }
@@ -164,13 +179,34 @@ export function keyEvents(key: unknown): KeyboardInputEvent[] | null {
       { type: 'keyUp', keyCode: 'Return' }
     ]
   }
-  if (typeof key !== 'string' || !/^[ -~]$/.test(key)) return null
-  const modifiers: KeyboardInputEvent['modifiers'] = /[A-Z~!@#$%^&*()_+{}|:"<>?]/.test(key)
-    ? ['shift']
-    : []
+  const modifiers: KeyboardInputEvent['modifiers'] = SHIFTED.test(key) ? ['shift'] : []
   return [
     { type: 'keyDown', keyCode: key, modifiers },
     { type: 'char', keyCode: key, modifiers },
     { type: 'keyUp', keyCode: key, modifiers }
   ]
+}
+
+// 다른 회사 페이지를 담은 iframe은 따로 도는 프로세스다. sendInputEvent로 보낸 글자는 거기에 닿지 않고 바깥 페이지로 들어간다.
+export function typesInOtherProcess(page: WebContents): boolean {
+  return Boolean(page.focusedFrame && page.focusedFrame.processId !== page.mainFrame.processId)
+}
+
+// 그때만 개발자 도구와 같은 통로를 잠깐 열어 보낸다. 이 통로는 포커스가 있는 iframe을 따라간다.
+export async function typeIntoFrame(page: WebContents, key: string): Promise<void> {
+  const named = { Backspace: 8, Enter: 13 }[key]
+  const text = key === 'Enter' ? '\r' : named ? undefined : key
+  const event = {
+    key,
+    windowsVirtualKeyCode: named ?? (/[a-z0-9 ]/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0),
+    modifiers: SHIFTED.test(key) ? 8 : 0
+  }
+  page.debugger.attach()
+  try {
+    const type = text ? 'keyDown' : 'rawKeyDown'
+    await page.debugger.sendCommand('Input.dispatchKeyEvent', { ...event, type, text })
+    await page.debugger.sendCommand('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
+  } finally {
+    page.debugger.detach()
+  }
 }

@@ -1,6 +1,6 @@
 import type { LauncherState } from '../../preload/index.d'
 import { watchGamepads, type GamepadCommand } from './gamepad'
-import { START_VIEW, keyRows, pressKey } from './keyboard'
+import { createKeyInput, keyRows, type KeyboardView } from './keyboard'
 import { describeUpdate } from './updateView'
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -57,11 +57,9 @@ function renderUpdate(state: LauncherState, picking: boolean): void {
   byId('update-icon-apply').hidden = view.action !== 'installUpdate'
 }
 
-let keyboardView = START_VIEW
-
-function drawKeyboard(): void {
+function drawKeyboard(view: KeyboardView): void {
   byId('onscreen-keyboard').replaceChildren(
-    ...keyRows(keyboardView).map((row) => {
+    ...keyRows(view).map((row) => {
       const line = document.createElement('div')
       line.className = 'key-row'
       for (const { key, label, jamo, name, size } of row) {
@@ -75,7 +73,7 @@ function drawKeyboard(): void {
         button.style.flexGrow = String(size ?? 1)
         if (name) button.setAttribute('aria-label', name)
         if (key === 'Shift') {
-          button.setAttribute('aria-pressed', String(keyboardView.shift !== 'off'))
+          button.setAttribute('aria-pressed', String(view.shift !== 'off'))
         }
         if (jamo) {
           const small = document.createElement('small')
@@ -90,14 +88,14 @@ function drawKeyboard(): void {
   )
 }
 
+const keyInput = createKeyInput((key) => void window.launcher.key(key), drawKeyboard)
+
 function renderKeyboard(open: boolean): void {
   const keyboard = byId('onscreen-keyboard')
   if (keyboard.hidden === !open) return
-  // 열 때마다 소문자 자판부터 시작한다.
-  if (open) {
-    keyboardView = START_VIEW
-    drawKeyboard()
-  }
+  // 열 때마다 소문자 자판부터 시작하고, 닫히면 이어서 지우기를 멈춘다.
+  if (open) keyInput.reset()
+  else keyInput.up()
   keyboard.hidden = !open
 }
 
@@ -182,34 +180,21 @@ function onGamepad(command: GamepadCommand): void {
   }
 }
 
-const REPEAT_DELAY_MS = 450
-const REPEAT_MS = 70
-
-// 터치에 바로 반응하도록 손을 떼기 전에 글자를 넣는다. 지우기는 누르고 있으면 이어서 지운다.
 function initKeyboard(): void {
-  let repeating: ReturnType<typeof setTimeout> | undefined
-  const stopRepeating = (): void => clearTimeout(repeating)
-  const eraseAgain = (): void => {
-    if (byId('onscreen-keyboard').hidden) return
-    void window.launcher.key('Backspace')
-    repeating = setTimeout(eraseAgain, REPEAT_MS)
-  }
-  byId('onscreen-keyboard').addEventListener('pointerdown', (event) => {
+  const keyboard = byId('onscreen-keyboard')
+  const keyAt = (event: PointerEvent): string | undefined =>
+    (event.target as HTMLElement).closest('button')?.dataset.key
+  keyboard.addEventListener('pointerdown', (event) => {
     event.preventDefault()
-    stopRepeating()
     // 이 화면이 포커스를 받으면 첫 툴바 버튼이 선택된다. 글자를 넣는 중에는 선택 표시를 지운다.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    const key = (event.target as HTMLElement).closest('button')?.dataset.key
-    if (key === undefined || event.button !== 0) return
-    const { view, send } = pressKey(keyboardView, key)
-    if (send !== null) void window.launcher.key(send)
-    if (send === 'Backspace') repeating = setTimeout(eraseAgain, REPEAT_DELAY_MS)
-    if (view === keyboardView) return
-    keyboardView = view
-    drawKeyboard()
+    if (event.button === 0) keyInput.down(keyAt(event), event.clientX, event.clientY)
+  })
+  keyboard.addEventListener('pointermove', (event) => {
+    if (event.buttons & 1) keyInput.move(keyAt(event), event.clientX, event.clientY)
   })
   for (const type of ['pointerup', 'pointercancel', 'blur']) {
-    window.addEventListener(type, stopRepeating)
+    window.addEventListener(type, keyInput.up)
   }
 }
 

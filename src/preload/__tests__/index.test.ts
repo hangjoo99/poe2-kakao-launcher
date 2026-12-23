@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => {
     readOnly = false
   }
   const listeners = new Map<string, Listener>()
-  const page: { close?: () => void } = {}
+  const page: { close?: () => void; innerHeight: number } = { innerHeight: 800 }
   const document = { activeElement: null as unknown }
   Object.assign(globalThis, {
     HTMLElement,
@@ -54,7 +54,7 @@ vi.mock('@electron-toolkit/preload', () => ({ electronAPI: {} }))
 
 const fire = (name: string, target: unknown, more: Record<string, unknown> = {}): void =>
   mocks.listeners.get(name)!({ isTrusted: true, isComposing: false, target, ...more })
-const sent = (): unknown[] => mocks.send.mock.calls.flat()
+const sent = (): unknown[] => mocks.send.mock.calls.map(([channel]) => channel)
 
 describe('page script', () => {
   beforeAll(async () => {
@@ -105,6 +105,53 @@ describe('page script', () => {
     fire('keydown', new mocks.HTMLInputElement('submit'), enter)
     fire('keydown', new mocks.HTMLTextAreaElement(), enter)
     expect(sent()).toEqual([])
+  })
+
+  it('tells a field that only got its focus back from one the user entered', () => {
+    const field = new mocks.HTMLInputElement()
+    mocks.document.activeElement = field
+    fire('focus', mocks.page)
+    fire('focusin', field)
+    fire('focusin', new mocks.HTMLInputElement())
+    fire('focusin', field)
+    // 페이지 안의 칸이 받은 focus는 페이지가 돌아온 것이 아니다.
+    fire('focus', field)
+    fire('focusin', field)
+    // 돌아온 뒤에 그 칸을 직접 누르면 누른 것으로 알린다.
+    fire('focus', mocks.page)
+    fire('focusin', field)
+    fire('pointerdown', field)
+    fire('click', field)
+    expect(mocks.send.mock.calls).toEqual(
+      [true, false, false, false, true, false].map((returned) => ['launcher:text-focus', returned])
+    )
+  })
+
+  it('reports a tap that ends outside any text field', () => {
+    const button = new mocks.HTMLElement()
+    fire('click', button)
+    expect(sent()).toEqual(['launcher:text-leave'])
+    mocks.send.mockClear()
+    fire('click', button, { isTrusted: false })
+    // 누른 뒤에도 입력칸에 있으면(지우기 버튼이 칸으로 돌려보낸 경우) 입력이 끝난 것이 아니다.
+    mocks.document.activeElement = new mocks.HTMLInputElement()
+    fire('click', button)
+    expect(sent()).toEqual([])
+  })
+
+  it('keeps the field in view when the keyboard makes the page shorter', () => {
+    const scrollIntoView = vi.fn()
+    const resize = (height: number): void => {
+      mocks.page.innerHeight = height
+      fire('resize', mocks.page)
+    }
+    mocks.document.activeElement = Object.assign(new mocks.HTMLInputElement(), { scrollIntoView })
+    resize(500)
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+    resize(800)
+    mocks.document.activeElement = Object.assign(new mocks.HTMLElement(), { scrollIntoView })
+    resize(500)
+    expect(scrollIntoView).toHaveBeenCalledOnce()
   })
 
   it('turns window.close() into a request to the launcher', () => {

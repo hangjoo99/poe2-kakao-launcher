@@ -37,18 +37,12 @@ const keys = (characters: string): KeySpec[] =>
 
 const BACKSPACE: KeySpec = { key: 'Backspace', label: '지우기', size: 1.5 }
 const ENTER: KeySpec = { key: 'Enter', label: 'Enter', size: 2 }
-const SPACE: KeySpec = { key: ' ', label: '', name: '띄어쓰기', size: 6 }
-const NEXT_FIELD: KeySpec = { key: 'Tab', label: '다음 칸', size: 1.5 }
+const SPACE: KeySpec = { key: ' ', label: '', name: '띄어쓰기', size: 7.5 }
 const CLOSE: KeySpec = { key: 'Close', label: '닫기', size: 1.5 }
 
 export function keyRows({ page, shift }: KeyboardView): KeySpec[][] {
   const numbers = [...keys('1234567890'), BACKSPACE]
-  const bottom = (label: string): KeySpec[] => [
-    { key: 'Page', label, size: 1.5 },
-    SPACE,
-    NEXT_FIELD,
-    CLOSE
-  ]
+  const bottom = (label: string): KeySpec[] => [{ key: 'Page', label, size: 1.5 }, SPACE, CLOSE]
   if (page === 'symbols') {
     return [
       numbers,
@@ -87,4 +81,63 @@ export function pressKey(
   }
   const used = view.shift === 'once' && /^[A-Z]$/.test(key)
   return { view: used ? { ...view, shift: 'off' } : view, send: key }
+}
+
+export const REPEAT_DELAY_MS = 450
+export const REPEAT_MS = 70
+// 손가락을 끄는 것과 다른 손가락이 새로 닿은 것을 가르는 거리
+const JUMP_PX = 40
+
+export interface KeyInput {
+  // key가 없으면 글자 키가 아닌 곳을 눌렀다.
+  down: (key: string | undefined, x: number, y: number) => void
+  move: (key: string | undefined, x: number, y: number) => void
+  up: () => void
+  // 소문자 자판으로 되돌린다.
+  reset: () => void
+}
+
+// 누르는 순간 글자를 넣고, 지우기는 누르고 있으면 이어서 지운다.
+export function createKeyInput(
+  send: (key: string) => void,
+  draw: (view: KeyboardView) => void
+): KeyInput {
+  let view = START_VIEW
+  let last = { x: 0, y: 0 }
+  let repeating: ReturnType<typeof setTimeout> | undefined
+  const used = new Set<string>()
+  const up = (): void => clearTimeout(repeating)
+  const eraseAgain = (): void => {
+    send('Backspace')
+    repeating = setTimeout(eraseAgain, REPEAT_MS)
+  }
+  const use = (key: string): void => {
+    up()
+    used.add(key.toLowerCase())
+    const result = pressKey(view, key)
+    if (result.send !== null) send(result.send)
+    if (result.send === 'Backspace') repeating = setTimeout(eraseAgain, REPEAT_DELAY_MS)
+    if (result.view !== view) draw((view = result.view))
+  }
+  return {
+    down: (key, x, y): void => {
+      up()
+      used.clear()
+      last = { x, y }
+      if (key !== undefined) use(key)
+    },
+    // 게임 모드는 터치를 마우스 하나로 바꿔 준다. 첫 손가락을 떼기 전에 둘째 손가락이 닿으면 새로 누른 신호 없이
+    // 포인터만 그 자리로 건너뛴다. 두 엄지로 빨리 칠 때 글자가 빠지지 않게 이것도 누른 것으로 본다.
+    // 첫 손가락이 조금 움직이면 포인터가 되돌아오므로, 한 번 넣은 키는 손을 뗄 때까지 다시 넣지 않는다.
+    move: (key, x, y): void => {
+      const jumped = Math.hypot(x - last.x, y - last.y) > JUMP_PX
+      last = { x, y }
+      if (jumped && key !== undefined && !used.has(key.toLowerCase())) use(key)
+    },
+    up,
+    reset: (): void => {
+      up()
+      draw((view = START_VIEW))
+    }
+  }
 }

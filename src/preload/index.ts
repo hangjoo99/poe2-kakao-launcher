@@ -28,12 +28,25 @@ function isTextEntry(target: EventTarget | null): boolean {
 // 입력칸에 포커스가 가면 런처에 알린다. 사용자가 누른 경우와 페이지가 스스로 포커스를 준 경우 모두 해당한다.
 // 페이지가 만든 가짜 이벤트(isTrusted=false)는 무시한다.
 // 페이지에는 아무 API도 노출하지 않고, 런처는 요청한 페이지의 주소를 다시 확인한다.
-const reportTextFocus = (): void => ipcRenderer.send('launcher:text-focus')
+// returned: 툴바를 쓰다가 페이지로 돌아와서, 누르지 않은 예전 칸이 포커스를 되찾았다.
+const reportTextFocus = (returned = false): void =>
+  ipcRenderer.send('launcher:text-focus', returned)
+
+let returning: Element | null = null
+window.addEventListener(
+  'focus',
+  (event) => {
+    if (event.target === window) returning = document.activeElement
+  },
+  true
+)
 
 window.addEventListener(
   'focusin',
   (event) => {
-    if (event.isTrusted && isTextEntry(event.target)) reportTextFocus()
+    const returned = event.target === returning
+    returning = null
+    if (event.isTrusted && isTextEntry(event.target)) reportTextFocus(returned)
   },
   true
 )

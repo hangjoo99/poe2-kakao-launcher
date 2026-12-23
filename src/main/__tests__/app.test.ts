@@ -9,7 +9,7 @@ import {
 } from '../app'
 import { createUpdaterHandlers } from '../updater'
 import { onGameRunningChange, poe2Launch } from '../poe2launch'
-import { updateSettings } from '../settings'
+import { DEFAULT_SETTINGS, loadSettings, updateSettings } from '../settings'
 import { HOME_URL } from '../navigation'
 
 type Handler = (...args: unknown[]) => void
@@ -196,11 +196,15 @@ interface FakePopup {
     | 'sendInputEvent'
     | 'setWindowOpenHandler',
     ReturnType<typeof vi.fn>
-  > & { focusedFrame?: { parent: unknown } | null }
+  > & {
+    focusedFrame?: { parent: unknown; processId?: number } | null
+    mainFrame: { processId: number }
+    debugger: Record<'attach' | 'detach' | 'sendCommand', ReturnType<typeof vi.fn>>
+  }
   view: Record<string, ReturnType<typeof vi.fn>>
   viewOptions: { webContents: unknown; webPreferences: unknown }
   emit: (event: string, ...args: unknown[]) => void
-  ipc: (channel: string, event?: unknown) => void
+  ipc: (channel: string, event?: unknown, ...args: unknown[]) => void
   openHandler: OpenHandler
 }
 
@@ -229,7 +233,9 @@ function openPopup(
     focus: vi.fn(),
     reload: vi.fn(),
     sendInputEvent: vi.fn(),
-    setWindowOpenHandler: vi.fn()
+    setWindowOpenHandler: vi.fn(),
+    mainFrame: { processId: 1 },
+    debugger: { attach: vi.fn(), detach: vi.fn(), sendCommand: vi.fn(() => Promise.resolve()) }
   }
   const returned = response.createWindow!({
     ...response.overrideBrowserWindowOptions,
@@ -241,7 +247,7 @@ function openPopup(
     view: mocks.WebContentsView.mock.results.at(-1)!.value as FakePopup['view'],
     viewOptions: mocks.WebContentsView.mock.calls.at(-1)![0] as FakePopup['viewOptions'],
     emit: (event, ...args) => run(listeners, event, args),
-    ipc: (channel, event = {}) => run(ipcListeners, channel, [event]),
+    ipc: (channel, event = {}, ...args) => run(ipcListeners, channel, [event, ...args]),
     openHandler: contents.setWindowOpenHandler.mock.calls[0][0] as OpenHandler
   }
 }
@@ -1193,6 +1199,18 @@ describe('Steam keyboard', () => {
     expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
   })
 
+  it('is left alone when the page is tapped elsewhere or moves on', () => {
+    vi.useFakeTimers()
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', { senderFrame: { url: 'https://accounts.kakao.com/login' } })
+    popup.ipc('launcher:text-leave')
+    popup.emit('did-navigate')
+    mocks.contentEvents.emit('did-navigate')
+    siteIpc('launcher:text-leave')({})
+    vi.runAllTimers()
+    expect(mocks.shell.openExternal.mock.calls).toEqual([[KEYBOARD_URL]])
+  })
+
   it('closes with the settings, quit, Back and Home, but not a keyboard it did not open', () => {
     vi.useFakeTimers()
     for (const leave of ['togglePanel', 'quit', 'back', 'home']) {
@@ -1293,6 +1311,79 @@ describe('launcher keyboard', () => {
     expect(isOpen()).toBe(false)
   })
 
+  it('follows the same rules on the main site page', () => {
+    const focus = (): void => siteIpc('launcher:text-focus')(LOGIN)
+    focus()
+    siteIpc('launcher:text-leave')({})
+    settle()
+    expect(isOpen()).toBe(false)
+    focus()
+    mocks.contentEvents.emit('did-navigate')
+    settle()
+    expect(isOpen()).toBe(false)
+    mocks.contentEvents.emit('input-event', {}, { type: 'mouseDown' })
+    focus()
+    settle()
+    expect(isOpen()).toBe(false)
+    mocks.contentEvents.emit('input-event', {}, { type: 'mouseUp' })
+    settle()
+    expect(isOpen()).toBe(true)
+  })
+
+  it('closes even when a drop-down or a drag swallowed the end of the press', () => {
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', LOGIN)
+    popup.emit('input-event', {}, { type: 'mouseDown' })
+    popup.ipc('launcher:text-leave')
+    settle()
+    expect(isOpen()).toBe(false)
+
+    popup.ipc('launcher:text-focus', LOGIN)
+    settle()
+    popup.emit('input-event', {}, { type: 'mouseDown' })
+    mocks.toolbarEvents.emit('input-event', {}, { type: 'mouseDown' })
+    action('closePopup')
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  it('stays closed when the user closed it and then taps something else', () => {
+    const popup = openPopup()
+    const opened = (): boolean =>
+      mocks.window.webContents.send.mock.calls.some(([, state]) => state.keyboardOpen)
+    // 상태는 같은 객체를 계속 고쳐 쓰므로 보낼 때의 값을 복사해 둔다.
+    mocks.window.webContents.send.mockImplementation((_channel, state) => {
+      mocks.window.webContents.send.mock.calls.at(-1)![1] = { ...state }
+    })
+    for (const close of ['openKeyboard', 'back']) {
+      popup.ipc('launcher:text-focus', LOGIN)
+      settle()
+      action(close)
+      mocks.window.webContents.send.mockClear()
+      popup.emit('input-event', {}, { type: 'mouseDown' })
+      popup.ipc('launcher:text-focus', LOGIN, true)
+      popup.emit('input-event', {}, { type: 'mouseUp' })
+      settle()
+      expect(opened()).toBe(false)
+    }
+    // 그 칸을 직접 누르면 다시 열린다.
+    popup.ipc('launcher:text-focus', LOGIN, false)
+    expect(isOpen()).toBe(true)
+    mocks.window.webContents.send.mockReset()
+  })
+
+  it('forgets a pending opening when the same press ends outside a field', () => {
+    const popup = openPopup()
+    popup.emit('input-event', {}, { type: 'mouseDown' })
+    popup.ipc('launcher:text-focus', LOGIN)
+    popup.emit('input-event', {}, { type: 'mouseUp' })
+    popup.ipc('launcher:text-leave')
+    vi.advanceTimersByTime(100)
+    expect(isOpen()).toBe(false)
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
   it('does not resize the page while it is being pressed', () => {
     const popup = openPopup()
     popup.emit('input-event', {}, { type: 'mouseDown' })
@@ -1389,30 +1480,137 @@ describe('launcher keyboard', () => {
       { type: 'keyDown', keyCode: 'Backspace' },
       { type: 'keyUp', keyCode: 'Backspace' }
     ])
-    // 글자를 넣을 때마다 포커스를 옮기지 않는다. 칸을 옮길 수 있는 키에서만 돌려준다.
+    // 글자를 넣을 때마다 포커스를 옮기지 않는다. 다음 칸으로 넘어갈 수 있는 Enter에서만 돌려준다.
     expect(popup.contents.focus).not.toHaveBeenCalled()
+    popup.contents.sendInputEvent.mockClear()
     type('Enter')
-    type('Tab')
-    expect(popup.contents.focus).toHaveBeenCalledTimes(2)
+    expect(popup.contents.focus).toHaveBeenCalledOnce()
+    expect(popup.contents.sendInputEvent.mock.calls.flat()).toEqual([
+      { type: 'keyDown', keyCode: 'Return' },
+      { type: 'char', keyCode: '\r' },
+      { type: 'keyUp', keyCode: 'Return' }
+    ])
     expect(mocks.content.sendInputEvent).not.toHaveBeenCalled()
 
     popup.contents.sendInputEvent.mockClear()
-    for (const bad of ['가', 'ab', '', 'Escape', 'F5', '\n', 7, null, undefined, {}]) type(bad)
+    for (const bad of [
+      '가',
+      'ab',
+      '',
+      'Escape',
+      'Tab',
+      'F5',
+      'a\n',
+      '\n',
+      7,
+      null,
+      undefined,
+      {}
+    ]) {
+      type(bad)
+    }
     expect(popup.contents.sendInputEvent).not.toHaveBeenCalled()
+  })
+
+  it('types into a frame of another site through its own process, in order', async () => {
+    const popup = openPopup()
+    action('openKeyboard')
+    const { contents } = popup
+    contents.focusedFrame = { parent: {}, processId: 1 }
+    type('a')
+    expect(contents.sendInputEvent).toHaveBeenCalledTimes(3)
+    expect(contents.debugger.attach).not.toHaveBeenCalled()
+
+    contents.sendInputEvent.mockClear()
+    contents.focusedFrame = { parent: {}, processId: 2 }
+    for (const key of ['b', '!', 'Backspace', 'Enter']) type(key)
+    await vi.advanceTimersByTimeAsync(0)
+    // 바깥 페이지에는 아무것도 보내지 않는다.
+    expect(contents.sendInputEvent).not.toHaveBeenCalled()
+    expect(
+      contents.debugger.sendCommand.mock.calls.map(([command, event]) => [
+        command,
+        event.type,
+        event.key,
+        event.text,
+        event.modifiers
+      ])
+    ).toEqual(
+      [
+        ['keyDown', 'b', 'b', 0],
+        ['keyUp', 'b', undefined, 0],
+        ['keyDown', '!', '!', 8],
+        ['keyUp', '!', undefined, 8],
+        ['rawKeyDown', 'Backspace', undefined, 0],
+        ['keyUp', 'Backspace', undefined, 0],
+        ['keyDown', 'Enter', '\r', 0],
+        ['keyUp', 'Enter', undefined, 0]
+      ].map((event) => ['Input.dispatchKeyEvent', ...event])
+    )
+    expect(contents.debugger.detach).toHaveBeenCalledTimes(4)
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  it('keeps typing after one key could not reach the frame', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { contents } = openPopup()
+    action('openKeyboard')
+    contents.focusedFrame = { parent: {}, processId: 2 }
+    contents.debugger.sendCommand.mockRejectedValueOnce(new Error('frame gone'))
+    type('q')
+    type('w')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(contents.debugger.sendCommand).toHaveBeenLastCalledWith(
+      'Input.dispatchKeyEvent',
+      expect.objectContaining({ type: 'keyUp', key: 'w' })
+    )
+    expect(contents.debugger.detach).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls).toEqual([['Unable to type into the embedded page']])
+    warn.mockRestore()
   })
 
   it('never writes typed keys to the log or the settings', () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
       vi.spyOn(console, name).mockImplementation(() => undefined)
     )
+    // Electron은 보낸 글자를 이 이벤트들로 런처에 되돌려 준다. 여기서 기록해도 잡아낸다.
+    mocks.content.sendInputEvent.mockImplementation(({ type: name, keyCode }) => {
+      mocks.contentEvents.emit(
+        'before-input-event',
+        { preventDefault: vi.fn() },
+        {
+          type: name,
+          key: keyCode
+        }
+      )
+      mocks.contentEvents.emit('input-event', {}, { type: name, keyCode })
+    })
     siteIpc('launcher:text-focus')(LOGIN)
     vi.mocked(updateSettings).mockClear()
     mocks.window.webContents.send.mockClear()
-    for (const key of 'pw1!') type(key)
+    for (let i = 0; i < 9; i++) type('Z')
+    action('focusToolbar')
+    settle()
+    expect(mocks.content.sendInputEvent).toHaveBeenCalledTimes(27)
     for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     expect(updateSettings).not.toHaveBeenCalled()
-    expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+    expect(mocks.window.webContents.send).toHaveBeenCalled()
+    const shared = [
+      mocks.window.webContents.send.mock.calls,
+      mocks.ipcHandlers.get('launcher:get-state')!({})
+    ]
+    expect(JSON.stringify(shared)).not.toMatch(/Z/)
+    mocks.content.sendInputEvent.mockReset()
     spies.forEach((spy) => spy.mockRestore())
+  })
+
+  it('uses the saved keyboard choice after a restart', () => {
+    vi.mocked(loadSettings).mockReturnValueOnce({ ...DEFAULT_SETTINGS, keyboardType: 'steam' })
+    mocks.content.ipc.on.mockClear()
+    createWindow()
+    siteIpc('launcher:text-focus')(LOGIN)
+    expect(mocks.shell.openExternal).toHaveBeenCalledWith('steam://open/keyboard')
   })
 
   it('can be swapped for the Steam keyboard, and the choice is saved', () => {

@@ -16,10 +16,13 @@ import { isLaunchUrl } from './launchUrl'
 import {
   createLauncherKeyboard,
   createSteamKeyboard,
+  isKeyboardKey,
   isKeyboardOrigin,
   isSteamProton,
   keyEvents,
   shouldAutoOpenKeyboard,
+  typeIntoFrame,
+  typesInOtherProcess,
   type KeyboardControl
 } from './keyboard'
 import { createPopupStack } from './popups'
@@ -185,17 +188,20 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const keyboard = (): KeyboardControl =>
     state.keyboardType === 'steam' ? steamKeyboard : launcherKeyboard
   // 로그인·인증 페이지의 입력칸에 포커스가 가면 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
-  const onTextFocus = (event: Electron.IpcMainEvent): void => {
+  const onTextFocus = (event: Electron.IpcMainEvent, returned?: unknown): void => {
     // 자동으로 열지 않는 경우에도, 직접 연 키보드가 다음 칸으로 넘어간 뒤에 닫히면 안 된다.
     keyboard().keep()
     if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
     if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
-    keyboard().request()
+    keyboard().request({ returned: returned === true })
   }
   const onTextDone = (): void => keyboard().dismiss()
   // Steam 키보드가 떠 있으면 페이지가 눌리지 않으므로 런처 키보드만 닫으면 된다.
   const onTextLeave = (contents: Electron.WebContents): void => {
-    if (contents === visiblePage()) launcherKeyboard.dismiss()
+    if (contents !== visiblePage()) return
+    // 선택 상자를 누르거나 링크를 끌면 손을 뗀 신호가 오지 않는다. 여기까지 왔으면 누르기는 끝났다.
+    launcherKeyboard.hold(false)
+    launcherKeyboard.dismiss()
   }
 
   const mainWindow = new BrowserWindow({
@@ -244,6 +250,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const onPageActivity = (event: Electron.Event, input: Electron.InputEvent): void => {
     if (input.type === 'mouseDown') launcherKeyboard.hold(true)
     else if (input.type === 'mouseUp') launcherKeyboard.hold(false)
+    onActivity(event, input)
+  }
+  // 툴바나 런처 키보드를 누르는 손은 페이지를 누르고 있지 않다.
+  const onToolbarActivity = (event: Electron.Event, input: Electron.InputEvent): void => {
+    if (input.type === 'mouseDown') launcherKeyboard.hold(false)
     onActivity(event, input)
   }
 
@@ -337,14 +348,20 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   }
 
   // 런처 키보드에서 누른 키를 지금 보이는 페이지에 넣는다. 누른 글자는 저장하거나 기록하지 않는다.
+  let typing = Promise.resolve()
   const typeKey = (key: unknown): void => {
-    const events = keyEvents(key)
     const page = visiblePage()
-    if (!events || !state.keyboardOpen || page.isDestroyed()) return
-    // 글자를 넣을 때마다 포커스를 옮기면 페이지가 매번 '칸을 나갔다가 들어옴'으로 처리한다. 그래서 칸을 옮길 수 있는
-    // 키에서만 돌려준다. 포커스가 없으면 다음 칸으로 넘어가도 입력칸 알림이 오지 않아 키보드가 닫힌다.
-    if (key === 'Enter' || key === 'Tab') page.focus()
-    events.forEach((event) => page.sendInputEvent(event))
+    if (!isKeyboardKey(key) || !state.keyboardOpen || page.isDestroyed()) return
+    // 글자를 넣을 때마다 포커스를 옮기면 페이지가 매번 '칸을 나갔다가 들어옴'으로 처리한다. 그래서 Enter에서만 돌려준다.
+    // 포커스가 없으면 Enter로 다음 칸에 넘어가도 입력칸 알림이 오지 않아 키보드가 닫힌다.
+    if (key === 'Enter') page.focus()
+    if (typesInOtherProcess(page)) {
+      typing = typing
+        .then(() => typeIntoFrame(page, key))
+        .catch(() => console.warn('Unable to type into the embedded page'))
+      // iframe에는 입력이 끝났다고 알려 줄 preload가 없다.
+      if (key === 'Enter') onTextDone()
+    } else keyEvents(key).forEach((event) => page.sendInputEvent(event))
     repainter.request()
   }
 
@@ -645,7 +662,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   web.ipc.on('launcher:close-request', () => console.info('Ignored window.close() from the site'))
   web.on('content-bounds-updated', (event) => event.preventDefault())
   web.on('input-event', onPageActivity)
-  mainWindow.webContents.on('input-event', onActivity)
+  mainWindow.webContents.on('input-event', onToolbarActivity)
   mainWindow.on('focus', repainter.request)
 
   // Proton에서는 이 신호가 두 번 올 수 있다. 두 번째에 창을 다시 앞으로 띄우거나 업데이트를 또 확인하지 않는다.
