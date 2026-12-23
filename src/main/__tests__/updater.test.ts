@@ -1,5 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { classifyUpdateError, parseTestFeed } from '../updater'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  CHECK_TIMEOUT_MS,
+  classifyUpdateError,
+  createUpdaterHandlers,
+  parseTestFeed
+} from '../updater'
+
+const updater = vi.hoisted(() => ({
+  on: vi.fn<(event: string, handler: (value?: unknown) => void) => void>(),
+  checkForUpdates: vi.fn<() => Promise<unknown>>(),
+  netSession: { closeAllConnections: vi.fn(() => Promise.resolve()) }
+}))
+
+vi.mock('electron-updater', () => ({ default: { autoUpdater: updater } }))
 
 describe('parseTestFeed', () => {
   it('accepts only loopback addresses with an explicit port', () => {
@@ -38,5 +51,55 @@ describe('classifyUpdateError', () => {
     expect(classifyUpdateError(new Error('something odd'))).toBe('other')
     expect(classifyUpdateError(undefined)).toBe('other')
     expect(classifyUpdateError('text')).toBe('other')
+  })
+})
+
+describe('update check timeout', () => {
+  const log = { info: vi.fn(), error: vi.fn() }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('cuts a check that never answers and reports one server failure reason', async () => {
+    let fail: (error: Error) => void = () => undefined
+    updater.checkForUpdates.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    const onStatus = vi.fn()
+    const handlers = createUpdaterHandlers(log)
+    handlers.registerListeners(onStatus)
+    handlers.checkNow()
+
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1)
+    expect(onStatus).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(updater.netSession.closeAllConnections).toHaveBeenCalledOnce()
+    expect(onStatus).toHaveBeenLastCalledWith({ phase: 'error', reason: 'server', manual: true })
+
+    // 연결을 끊으면 electron-updater도 오류를 알린다. '인터넷 연결' 안내로 바뀌면 안 된다.
+    const closed = new Error('net::ERR_CONNECTION_CLOSED')
+    updater.on.mock.calls.find(([event]) => event === 'error')![1](closed)
+    fail(closed)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onStatus.mock.calls.map(([status]) => status.reason)).toEqual([
+      'server',
+      'server',
+      'server'
+    ])
+  })
+
+  it('leaves a finished check and the download that follows alone', async () => {
+    updater.checkForUpdates.mockResolvedValue({})
+    const handlers = createUpdaterHandlers(log)
+    const onStatus = vi.fn()
+    handlers.registerListeners(onStatus)
+    handlers.onReadyToShow()
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS * 2)
+    expect(updater.netSession.closeAllConnections).not.toHaveBeenCalled()
+    expect(onStatus).not.toHaveBeenCalled()
   })
 })
