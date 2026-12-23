@@ -3,6 +3,7 @@
 // 이 PC 안(127.0.0.1)에서만 열리고, 가짜 파일은 설치되지 않는다.
 //
 // 사용법
+//   다운로드 진행률은 Windows에서만 확인할 수 있습니다.
 //   1) node tools/dev/fake-update-server.cjs 8765
 //   2) 가짜 서버용 시험 빌드(yarn electron-vite build --mode testfeed)를 아래 환경변수와 함께 실행
 //        POE2L_TEST_UPDATE_FEED=http://127.0.0.1:8765/ok electron .
@@ -39,7 +40,7 @@ http
       return res.end()
     }
     const version = scenario === 'same' ? CURRENT : '9.9.9'
-    if (file === 'latest.yml') {
+    if (file === 'latest.yml' || file === 'latest-linux.yml') {
       res.writeHead(200, { 'content-type': 'text/yaml' })
       return res.end(latestYml(version))
     }
