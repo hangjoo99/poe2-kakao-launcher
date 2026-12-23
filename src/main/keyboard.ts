@@ -96,8 +96,6 @@ export function createSteamKeyboard(
 export interface LauncherKeyboard extends KeyboardControl {
   // 사용자가 직접 닫거나 다른 화면으로 간다. 기다리지 않고 바로 닫는다.
   close: () => void
-  // 쓰던 입력칸이 없어졌다. 다음에 포커스를 받는 칸은 새 칸이다.
-  forget: () => void
   // 페이지를 누르기 시작할 때 true, 누르기가 끝났을 때 false
   hold: (pressed: boolean) => void
 }
@@ -145,9 +143,6 @@ export function createLauncherKeyboard(show: (open: boolean) => void): LauncherK
       clearTimeout(closing)
       closedByUser = true
       change(false)
-    },
-    forget: (): void => {
-      closedByUser = false
     },
     hold: (pressed): void => {
       clearTimeout(releasing)

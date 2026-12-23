@@ -87,16 +87,21 @@ export const REPEAT_DELAY_MS = 450
 export const REPEAT_MS = 70
 // 손가락을 끄는 것과 다른 손가락이 새로 닿은 것을 가르는 거리
 const JUMP_PX = 40
-// 가만히 대고 있는 손가락이 떨리는 거리. 뗐다가 같은 키를 다시 누르면 보통 이보다 먼 곳에 닿는다.
-const STILL_PX = 3
-// 뗐는지 모르는 손가락을 몇 개까지 기억할지
-const MAX_UNSURE = 8
+// 대고 있는 손가락이 떨린 것과 같은 키를 다시 누른 것은 신호가 같다. 방금 있던 자리에서 이만큼 안이면 떨린 것으로 본다.
+// 두 엄지 타자를 흉내 낸 모의실험에서 잘못 들어가는 글자가 가장 적었던 값이다.
+const RESTING_PX = 5
+const RESTING_MS = 250
+// Shift와 자판 전환 키는 누른 채로 다른 글자를 치는 일이 많아 더 오래 기억한다.
+const HOLDING_MS = 1000
 
 interface Finger {
+  // 처음 닿은 키. Shift로 자판이 바뀌어도 같은 키로 보도록 소문자로 적는다.
+  key: string | undefined
   x: number
   y: number
   // 지금 닿아 있는 것이 확실한지. 둘 중 하나를 떼면 어느 쪽인지 알 수 없다.
   touching: boolean
+  seen: number
 }
 
 export interface KeyInput {
@@ -131,10 +136,19 @@ export function createKeyInput(
     send('Backspace')
     repeating = setTimeout(eraseAgain, REPEAT_MS)
   }
-  const distance = (finger: Finger, x: number, y: number): number =>
-    Math.hypot(x - finger.x, y - finger.y)
+  // 뗀 것으로 보이는 손가락은 잊는다.
+  const forgetLifted = (): void => {
+    const now = performance.now()
+    fingers = fingers.filter(({ key, touching, seen }) => {
+      const limit = key === 'shift' || key === 'page' ? HOLDING_MS : RESTING_MS
+      return touching || now - seen <= limit
+    })
+  }
   const touch = (key: string | undefined, x: number, y: number): void => {
-    fingers = [...fingers.slice(-MAX_UNSURE), { x, y, touching: true }]
+    const name = key?.toLowerCase()
+    // 같은 키를 새로 눌렀으면 거기 있던 손가락은 이미 뗐다.
+    fingers = fingers.filter((finger) => finger.key !== name)
+    fingers.push({ key: name, x, y, touching: true, seen: performance.now() })
     if (key === undefined) return
     stop()
     const result = pressKey(view, key)
@@ -145,8 +159,12 @@ export function createKeyInput(
   const up = (): void => {
     stop()
     pressed = false
+    forgetLifted()
     // 하나만 닿아 있었으면 그 손가락을 뗀 것이다.
-    fingers = fingers.length > 1 ? fingers.map((finger) => ({ ...finger, touching: false })) : []
+    if (fingers.length === 1) fingers = []
+    for (const finger of fingers) {
+      if (finger.touching) Object.assign(finger, { touching: false, seen: performance.now() })
+    }
   }
   return {
     down: (key, x, y): void => {
@@ -155,10 +173,14 @@ export function createKeyInput(
       touch(key, x, y)
     },
     move: (key, x, y): void => {
-      const known = fingers.find(
-        (finger) => distance(finger, x, y) <= (finger.touching ? JUMP_PX : STILL_PX)
-      )
-      if (known) Object.assign(known, { x, y, touching: pressed })
+      forgetLifted()
+      const known = fingers.find((finger) => {
+        const distance = Math.hypot(x - finger.x, y - finger.y)
+        if (pressed && !finger.touching) return distance <= RESTING_PX
+        // 넓은 키 위에서 빨리 끌면 한 번에 멀리 가기도 한다.
+        return distance <= JUMP_PX || (pressed && finger.key === key?.toLowerCase())
+      })
+      if (known) Object.assign(known, { x, y, touching: pressed, seen: performance.now() })
       else if (pressed) touch(key, x, y)
     },
     up,

@@ -209,7 +209,6 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (contents !== visiblePage()) return
     // 선택 상자를 누르거나 링크를 끌면 손을 뗀 신호가 오지 않는다. 여기까지 왔으면 누르기는 끝났다.
     launcherKeyboard.hold(false)
-    launcherKeyboard.forget()
     launcherKeyboard.dismiss()
   }
 

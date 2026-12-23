@@ -1365,16 +1365,12 @@ describe('launcher keyboard', () => {
     expect(isOpen()).toBe(false)
   })
 
-  // 새 페이지의 첫 칸은 창이 포커스를 받을 때 함께 포커스를 받기도 한다.
-  it('opens for the first field of a new page after the user closed it before', () => {
+  it('opens for a new field after the user closed it on an old one', () => {
     const popup = openPopup()
     popup.ipc('launcher:text-focus', LOGIN)
     action('openKeyboard')
     action('home')
-    const again = openPopup()
-    again.emit('did-navigate')
-    again.ipc('launcher:text-focus', LOGIN, true)
-    settle()
+    openPopup().ipc('launcher:text-focus', LOGIN, false)
     expect(isOpen()).toBe(true)
   })
 

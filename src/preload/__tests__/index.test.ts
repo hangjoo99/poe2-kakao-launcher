@@ -110,6 +110,7 @@ describe('page script', () => {
   it('tells a field that only got its focus back from one the user entered', () => {
     const field = new mocks.HTMLInputElement()
     mocks.document.activeElement = field
+    fire('blur', mocks.page)
     fire('focus', mocks.page)
     fire('focusin', field)
     fire('focusin', new mocks.HTMLInputElement())
@@ -125,6 +126,28 @@ describe('page script', () => {
     expect(mocks.send.mock.calls).toEqual(
       [true, false, false, false, true, false].map((returned) => ['launcher:text-focus', returned])
     )
+  })
+
+  // 본인 확인 창 뒤에서 로그인 페이지가 다음 단계로 넘어가면 이렇게 된다. 키보드가 열려야 한다.
+  it('does not mistake a field the page chose while out of sight for an old one', () => {
+    const focusPage = (field: object): void => {
+      mocks.document.activeElement = field as never
+      fire('focus', mocks.page)
+      fire('focusin', field as never)
+    }
+    mocks.document.activeElement = new mocks.HTMLInputElement()
+    fire('blur', mocks.page)
+    // 칸이 받은 blur는 페이지를 떠난 것이 아니다.
+    const next = new mocks.HTMLInputElement()
+    mocks.document.activeElement = next
+    fire('blur', new mocks.HTMLInputElement())
+    focusPage(next)
+    fire('blur', mocks.page)
+    focusPage(next)
+    expect(mocks.send.mock.calls).toEqual([
+      ['launcher:text-focus', false],
+      ['launcher:text-focus', true]
+    ])
   })
 
   it('reports a tap that ends outside any text field', () => {

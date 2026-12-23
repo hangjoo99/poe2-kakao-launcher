@@ -130,29 +130,51 @@ describe('launcher keyboard touches', () => {
 
   // 어느 손가락을 떼든 손을 뗀 신호가 온다. 남은 손가락은 다음에 누를 때 다시 움직인다.
   it('tells a thumb that kept resting from one that pressed the same key again', () => {
-    const overlap = (a: { x: number; y: number }): string => {
+    const overlap = (a: { x: number; y: number }, later = 100): string => {
       typed.length = 0
       input.reset()
       input.down('h', 640, 650)
       input.move('a', 60, 650)
       input.up()
+      vi.advanceTimersByTime(later)
       input.down('n', 760, 710)
+      vi.advanceTimersByTime(50)
       input.move('a', a.x, a.y)
       input.up()
       return typed.join('')
     }
-    expect(overlap({ x: 62, y: 652 })).toBe('han')
+    expect(overlap({ x: 62, y: 653 })).toBe('han')
     expect(overlap({ x: 66, y: 655 })).toBe('hana')
+    // 한참 뒤에 다시 움직였으면 뗐다가 누른 것이다.
+    expect(overlap({ x: 60, y: 650 }, 300)).toBe('hana')
   })
 
   it('follows a resting thumb that drifts while nothing is pressed', () => {
     input.down('h', 640, 650)
     input.move('a', 60, 650)
     input.up()
-    for (let x = 60; x <= 90; x += 3) input.move('a', x, 650)
+    for (let x = 60; x <= 120; x += 20) input.move('a', x, 650)
     input.down('n', 760, 710)
-    input.move('a', 91, 650)
+    input.move('a', 121, 650)
     expect(typed).toEqual(['h', 'a', 'n'])
+  })
+
+  it('remembers a resting thumb for as long as it keeps moving a little', () => {
+    input.down('a', 60, 650)
+    for (let i = 0; i < 30; i++) {
+      input.move('7', 700, 535)
+      input.move('a', 60 + (i % 2), 650)
+      vi.advanceTimersByTime(100)
+      input.up()
+      vi.advanceTimersByTime(100)
+      input.down('8', 810, 535)
+      input.move('a', 60 + (i % 2), 651)
+      vi.advanceTimersByTime(100)
+      input.up()
+      vi.advanceTimersByTime(100)
+      input.down('9', 920, 535)
+    }
+    expect(typed.filter((key) => key === 'a')).toHaveLength(1)
   })
 
   it('does not erase again under a resting thumb', () => {
@@ -202,6 +224,17 @@ describe('launcher keyboard touches', () => {
     input.down('h', 640, 650)
     for (let x = 640; x <= 900; x += 20) input.move(x > 700 ? 'j' : 'h', x, 650)
     expect(typed).toEqual(['h'])
+    // 넓은 키 위에서는 한 번에 멀리 끌리기도 한다.
+    input.up()
+    input.down(' ', 400, 765)
+    input.move(' ', 480, 765)
+    input.move(' ', 560, 765)
+    input.up()
+    input.down('Shift', 80, 710)
+    input.up()
+    input.down('H', 600, 650)
+    input.move('h', 645, 650)
+    expect(typed).toEqual(['h', ' ', 'H'])
   })
 
   // Shift를 뗐는지 알 수 없으므로, 대고 있어도 한 글자만 대문자다. 떨린다고 다시 켜지면 안 된다.
@@ -213,6 +246,7 @@ describe('launcher keyboard touches', () => {
     input.move('p', 1100, 590)
     input.up()
     for (const [i, key] of ['o', 'i', 'u'].entries()) {
+      vi.advanceTimersByTime(250)
       input.down(key, 990 - i * 110, 590)
       input.up()
     }

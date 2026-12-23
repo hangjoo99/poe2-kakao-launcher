@@ -32,11 +32,20 @@ function isTextEntry(target: EventTarget | null): boolean {
 const reportTextFocus = (returned = false): void =>
   ipcRenderer.send('launcher:text-focus', returned)
 
+// 가려져 있는 동안 페이지가 새로 고른 칸은 여기에 들지 않는다. 화면에 나올 때 키보드가 열려야 한다.
+let left: Element | null = null
 let returning: Element | null = null
+window.addEventListener(
+  'blur',
+  (event) => {
+    if (event.target === window) left = document.activeElement
+  },
+  true
+)
 window.addEventListener(
   'focus',
   (event) => {
-    if (event.target === window) returning = document.activeElement
+    if (event.target === window) returning = document.activeElement === left ? left : null
   },
   true
 )

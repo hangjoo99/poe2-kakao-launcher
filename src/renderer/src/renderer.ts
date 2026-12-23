@@ -182,17 +182,21 @@ function onGamepad(command: GamepadCommand): void {
 
 function initKeyboard(): void {
   const keyboard = byId('onscreen-keyboard')
-  const keyAt = (event: PointerEvent): string | undefined =>
-    (event.target as HTMLElement).closest('button')?.dataset.key
+  const keyAt = (x: number, y: number): string | undefined =>
+    document.elementFromPoint(x, y)?.closest('button')?.dataset.key
   keyboard.addEventListener('pointerdown', (event) => {
     event.preventDefault()
     // 이 화면이 포커스를 받으면 첫 툴바 버튼이 선택된다. 글자를 넣는 중에는 선택 표시를 지운다.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    if (event.button === 0) keyInput.down(keyAt(event), event.clientX, event.clientY)
+    const { clientX: x, clientY: y } = event
+    if (event.button === 0) keyInput.down(keyAt(x, y), x, y)
   })
   keyboard.addEventListener('pointermove', (event) => {
     if (!(event.buttons & 1)) keyInput.up()
-    keyInput.move(keyAt(event), event.clientX, event.clientY)
+    // 화면을 한 번 그리는 사이의 움직임은 하나로 합쳐져 온다. 마지막 자리만 보면 그 사이 둘째 손가락이 누른 키를 놓친다.
+    for (const { clientX: x, clientY: y } of event.getCoalescedEvents()) {
+      keyInput.move(keyAt(x, y), x, y)
+    }
   })
   // 툴바에서 누르기 시작해 키보드로 끌어온 것은 키를 누른 것이 아니다. 키보드보다 먼저 받아서 앞의 누르기를 끝낸다.
   for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
