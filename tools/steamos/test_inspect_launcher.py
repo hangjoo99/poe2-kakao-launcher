@@ -197,6 +197,25 @@ class InspectorTest(unittest.TestCase):
         self.assertEqual(case["installed_candidates"], [str(target)])
         self.assertNotIn("target", case)
 
+    def test_multiple_installed_requires_distinct_shortcuts_and_prefixes(self):
+        ids = [1234, 5678]
+        paths = [self.prefix(i, test=True) for i in ids]
+        records = [self.setup_record(i, test=True) for i in ids]
+        self.write_shortcuts(records)
+        report = self.run_cli()
+        self.assertEqual(report["status"], "multiple_installed")
+        case = report["cases"][1]
+        self.assertEqual(case["status"], "multiple_installed")
+        self.assertNotIn("target", case)
+        self.assertNotIn("start_in", case)
+        output = self.run_cli(False)
+        for i, path in zip(ids, paths):
+            self.assertIn(f"바로가기 {i} → {path}", output)
+        for other in (1234, 9999):
+            records[1]["appid"] = other
+            self.write_shortcuts(records)
+            self.assertEqual(self.run_cli()["status"], "ambiguous")
+
     def test_duplicate_shortcuts_require_manual_selection(self):
         self.prefix(self.appid)
         self.write_shortcuts([self.setup_record(), self.setup_record()])

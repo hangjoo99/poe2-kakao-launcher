@@ -25,12 +25,14 @@ SETUP = re.compile(
 )
 STATUS = {
     "installed": "설치 확인",
+    "multiple_installed": "여러 개 설치 확인",
     "setup_registered_not_installed": "설치 프로그램 등록됨 / 설치 파일 미발견",
     "not_found": "발견되지 않음",
     "ambiguous": "확인 필요",
     "multiple_profiles": "여러 Steam 프로필",
 }
 MANUAL = {
+    "multiple_installed": "Steam에서 사용할 바로가기와 설치 경로를 확인해 주세요.",
     "installed": "같은 기존 바로가기의 속성에서 아래 두 값만 변경하세요. 새 바로가기를 만들지 마세요.",
     "setup_registered_not_installed": "Steam에서 기존 설치 프로그램 바로가기의 호환성을 선택하고 실행해 설치한 뒤 다시 검사하세요.",
     "not_found": "이 빌드를 설치하려면 Steam에서 설치 프로그램을 외부 게임으로 추가하고 호환성을 설정한 뒤 설치하세요.",
@@ -366,15 +368,8 @@ def inspect_system(home, mountinfo, xdg_data=None):
         reasons = []
         selected = None
         evidence = []
-        if len(records) > 1:
-            status = "ambiguous"
-            reasons.append("같은 빌드의 바로가기가 여러 개입니다.")
-        elif not records:
-            status = "ambiguous" if installed else "not_found"
-            if installed:
-                reasons.append("설치 파일은 있지만 연결된 바로가기를 확인하지 못했습니다.")
-        else:
-            record = records[0]
+
+        def match_prefixes(record):
             by_id = {prefix for prefix, ids in prefixes.items() if str(record["appid"]) in ids}
             by_path = set()
             for kind, value in record["refs"]:
@@ -386,6 +381,31 @@ def inspect_system(home, mountinfo, xdg_data=None):
                     if path in (scan.canonical(expected, "설치 경로"),
                                 scan.canonical(expected / exe, "설치 경로")):
                         by_path.add(prefix)
+            return by_id, by_path
+
+        if len(records) > 1:
+            matches = {}
+            for record in records:
+                by_id, by_path = match_prefixes(record)
+                related = by_id | by_path
+                if (record["conflict"] or len(related) != 1
+                        or record["appid"] is None or record["appid"] in matches):
+                    break
+                matches[record["appid"]] = related.pop()
+            if len(matches) == len(records) == len(installed) and set(matches.values()) == set(installed):
+                status = "multiple_installed"
+                for appid, prefix in matches.items():
+                    evidence.append(f"바로가기 {appid} → {scan.private_path(installed[prefix])}")
+            else:
+                status = "ambiguous"
+                reasons.append("바로가기와 설치 경로를 하나씩 연결할 수 없습니다.")
+        elif not records:
+            status = "ambiguous" if installed else "not_found"
+            if installed:
+                reasons.append("설치 파일은 있지만 연결된 바로가기를 확인하지 못했습니다.")
+        else:
+            record = records[0]
+            by_id, by_path = match_prefixes(record)
             related = by_id | by_path
             if record["conflict"]:
                 status = "ambiguous"
@@ -442,7 +462,7 @@ def inspect_system(home, mountinfo, xdg_data=None):
         case["manual_step"] = MANUAL[case["status"]]
     statuses = {case["status"] for case in cases}
     status = next(value for value in (
-        "multiple_profiles", "ambiguous", "installed",
+        "multiple_profiles", "ambiguous", "installed", "multiple_installed",
         "setup_registered_not_installed", "not_found",
     ) if value in statuses)
 
@@ -503,7 +523,8 @@ def render(report):
         lines.append("")
         build = "일반 빌드" if case["build"] == "production" else "테스트 빌드 (선택 사항)"
         lines.append(f'{build}: {STATUS[case["status"]]}')
-        lines.extend("  설치 후보: " + path for path in case["installed_candidates"])
+        if case["status"] != "multiple_installed":
+            lines.extend("  설치 후보: " + path for path in case["installed_candidates"])
         lines.extend("  연결 근거: " + reason for reason in case["evidence"])
         lines.extend("  확인 필요: " + reason for reason in case["reasons"])
         if "target" in case:
