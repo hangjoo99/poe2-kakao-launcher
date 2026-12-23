@@ -3,6 +3,7 @@ import {
   DISMISS_DELAY_MS,
   KEYBOARD_CLOSE_URL,
   KEYBOARD_URL,
+  REOPEN_GAP_MS,
   createSteamKeyboard,
   isKeyboardOrigin,
   shouldAutoOpenKeyboard
@@ -108,14 +109,37 @@ describe('createSteamKeyboard', () => {
     expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_URL]])
   })
 
-  it('opens without waiting for a field touched right after it was closed', () => {
+  it('leaves a short gap before opening again for a field that appears right after closing', () => {
     const open = vi.fn(() => Promise.resolve())
-    const keyboard = createSteamKeyboard(open, () => 10_000, 1500)
+    const keyboard = createSteamKeyboard(open)
     keyboard.request()
     keyboard.dismiss()
-    vi.runAllTimers()
+    vi.advanceTimersByTime(DISMISS_DELAY_MS + 30)
     keyboard.request()
+    // 미뤄 둔 열기는 바로 이어진 닫기에 취소되거나 순서가 바뀌지 않는다.
+    keyboard.dismiss()
+    vi.advanceTimersByTime(REOPEN_GAP_MS - 31)
+    expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL]])
+    vi.advanceTimersByTime(1)
     expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL], [KEYBOARD_URL]])
+    vi.runAllTimers()
+    expect(open).toHaveBeenCalledTimes(4)
+    expect(open).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
+
+    vi.advanceTimersByTime(REOPEN_GAP_MS)
+    keyboard.request()
+    expect(open).toHaveBeenCalledTimes(5)
+  })
+
+  it('can call off a pending close without opening anything', () => {
+    const open = vi.fn(() => Promise.resolve())
+    const keyboard = createSteamKeyboard(open)
+    keyboard.keep()
+    keyboard.request()
+    keyboard.dismiss()
+    keyboard.keep()
+    vi.runAllTimers()
+    expect(open.mock.calls).toEqual([[KEYBOARD_URL]])
   })
 
   it('does not try to close a keyboard that failed to open', async () => {

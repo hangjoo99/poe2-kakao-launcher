@@ -79,6 +79,11 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
         if (!contents.isDestroyed()) contents.close()
       })
       contents.on('before-input-event', hooks.onInput)
+      // 다른 회사의 본인 확인 창과 페이지 속 페이지(iframe)에는 preload가 없어 입력이 끝나도 알리지 못한다.
+      contents.on('before-input-event', (_event, input) => {
+        if (input.type !== 'keyDown' || input.key !== 'Enter' || input.isComposing) return
+        if (!options.webPreferences?.preload || contents.focusedFrame?.parent) hooks.onTextDone()
+      })
       contents.on('input-event', hooks.onActivity)
       contents.on('focus', () => hooks.onFocus(contents))
       // 페이지가 창 크기를 바꾸려 하면 메인 창이 대신 바뀌므로 막는다.

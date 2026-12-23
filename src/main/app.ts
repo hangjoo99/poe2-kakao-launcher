@@ -98,7 +98,16 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
 
 // 글자 입력을 마치고 다른 화면으로 가는 조작. 런처가 연 키보드가 있으면 함께 닫는다.
-const LEAVING_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'togglePanel', 'quit']
+const LEAVING_ACTIONS: readonly ToolbarAction[] = [
+  'back',
+  'home',
+  'togglePanel',
+  'closePopup',
+  'quit'
+]
+
+// 공식 사이트를 옮기거나 다시 여는 조작
+const SITE_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'reload', 'retry']
 
 const GAMEPAD_ACTIONS: readonly ToolbarAction[] = [
   'back',
@@ -155,6 +164,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const keyboard = createSteamKeyboard((url) => shell.openExternal(url))
   // 로그인·인증 페이지의 입력칸에 포커스가 가면 Steam 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
   const onTextFocus = (event: Electron.IpcMainEvent): void => {
+    // 자동으로 열지 않는 경우에도, 직접 연 키보드가 다음 칸으로 넘어간 뒤에 닫히면 안 된다.
+    keyboard.keep()
     if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
     if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
     keyboard.request()
@@ -229,8 +240,18 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     const contents = siteVisible() ? visiblePage() : mainWindow.webContents
     if (!contents.isDestroyed()) contents.focus()
   }
+  // 툴바를 쓰던 중이었으면 툴바로 돌려준다. 팝업으로 보내면 누르지도 않은 입력칸 때문에 키보드가 뜬다.
+  let toolbarFocused = false
+  mainWindow.webContents.on('focus', () => (toolbarFocused = true))
   const keepFocus = (contents: Electron.WebContents): void => {
-    if (!siteVisible() || contents !== visiblePage()) setImmediate(focusVisible)
+    if (siteVisible() && contents === visiblePage()) {
+      toolbarFocused = false
+      return
+    }
+    setImmediate(() => {
+      if (toolbarFocused && !mainWindow.isDestroyed()) mainWindow.webContents.focus()
+      else focusVisible()
+    })
   }
 
   const popups = createPopupStack(mainWindow, {
@@ -325,12 +346,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
 
   const load = (url: string): void => {
     // 실패는 did-fail-load에서 화면으로 알린다.
-    web.loadURL(url).catch(() => undefined)
+    if (!web.isDestroyed()) web.loadURL(url).catch(() => undefined)
   }
 
   const wake = (): void => {
     state.resting = false
     state.panelOpen = false
+    if (web.isDestroyed()) return
     state.error = null
     web
       .loadURL(HOME_URL)
@@ -367,7 +389,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       return
     }
     // 게임 중 쉬는 동안에도 사용자가 탐색을 요청하면 공식 사이트를 다시 연다.
-    if (state.resting && ['back', 'home', 'reload', 'retry'].includes(action)) {
+    // 사이트 화면이 사라졌으면 옮길 곳이 없으므로 안내만 다시 보여 준다.
+    if ((state.resting || web.isDestroyed()) && SITE_ACTIONS.includes(action)) {
       wake()
       publish()
       return
@@ -510,6 +533,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     retryUrl = web.getURL() || HOME_URL
     state.error = { kind: 'crash', description: details.reason }
     // 같은 주소의 팝업은 사이트와 함께 죽는다. 남겨 두면 다시 시도한 뒤에 빈 화면으로 사이트를 가린다.
+    popups.closeAll()
+    publish()
+  })
+  // 사이트 안의 다른 페이지나 팝업이 사이트 화면을 닫아 버리는 경우. 빈 화면으로 두지 않고 할 일을 알린다.
+  web.once('destroyed', () => {
+    if (mainWindow.isDestroyed()) return
+    state.error = { kind: 'crash', description: '런처를 껐다가 다시 켜 주세요.' }
     popups.closeAll()
     publish()
   })
