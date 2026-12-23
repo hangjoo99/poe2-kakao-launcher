@@ -51,6 +51,10 @@ window.addEventListener(
   'click',
   (event) => {
     if (pressedWhileFocused && event.isTrusted && isTextEntry(event.target)) reportTextFocus()
+    else if (event.isTrusted && !isTextEntry(document.activeElement)) {
+      // 입력칸이 아닌 곳을 눌러 입력을 끝냈다.
+      ipcRenderer.send('launcher:text-leave')
+    }
     pressedWhileFocused = false
   },
   true
@@ -67,6 +71,16 @@ window.addEventListener(
   },
   true
 )
+
+// 런처 키보드가 뜨면 화면이 낮아진다. 쓰던 입력칸이 가려지지 않게 보이는 곳으로 옮긴다.
+let lastHeight = window.innerHeight
+window.addEventListener('resize', () => {
+  const field = document.activeElement
+  if (window.innerHeight < lastHeight && isTextEntry(field)) {
+    field?.scrollIntoView({ block: 'center' })
+  }
+  lastHeight = window.innerHeight
+})
 
 // 사이트와 로그인 창은 메인 창 안에 있다. 사이트가 window.close()를 부르면 화면이 사라져 런처를 쓸 수 없게 된다.
 // 런처에 요청만 보내고 어떤 화면을 닫을지는 런처가 정한다.

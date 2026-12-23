@@ -14,10 +14,13 @@ import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { isLaunchUrl } from './launchUrl'
 import {
+  createLauncherKeyboard,
   createSteamKeyboard,
   isKeyboardOrigin,
   isSteamProton,
-  shouldAutoOpenKeyboard
+  keyEvents,
+  shouldAutoOpenKeyboard,
+  type KeyboardControl
 } from './keyboard'
 import { createPopupStack } from './popups'
 import { IDLE_REPAINT_MS, createRepainter } from './repaint'
@@ -29,7 +32,13 @@ import {
 } from './poe2launch'
 import type { InstallPromptRow } from '../preload/index.d'
 import type { UpdaterHandlers, UpdateStatus } from './updater'
-import { loadSettings, updateSettings, type PreferredClient, type Settings } from './settings'
+import {
+  loadSettings,
+  updateSettings,
+  type KeyboardType,
+  type PreferredClient,
+  type Settings
+} from './settings'
 import {
   HOME_URL,
   ZOOM_FACTOR,
@@ -42,12 +51,17 @@ import {
 } from './navigation'
 
 export const TOOLBAR_HEIGHT = 48
+// 런처 키보드 높이. main.css의 #onscreen-keyboard 높이와 같아야 한다.
+export const KEYBOARD_HEIGHT = 300
 const REMOTE_PRELOAD = '../preload/index.cjs'
 const TOOLBAR_PRELOAD = '../preload/toolbar.cjs'
 
 export interface LauncherState {
   preferredClient: PreferredClient
   autoKeyboard: boolean
+  keyboardType: KeyboardType
+  // 런처 키보드가 떠 있는지. Steam 키보드는 상태를 알 수 없어 여기에 담지 않는다.
+  keyboardOpen: boolean
   panelOpen: boolean
   error: { kind: 'load' | 'crash'; description: string } | null
   updateReady: boolean
@@ -75,6 +89,7 @@ export type ToolbarAction =
   | 'selectInstall'
   | 'openKeyboard'
   | 'setAutoKeyboard'
+  | 'setKeyboardType'
 
 const QUIT_ACTIONS: readonly ToolbarAction[] = ['quit', 'confirmQuit', 'cancelQuit']
 
@@ -92,10 +107,12 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'selectInstall',
   'openKeyboard',
   'setAutoKeyboard',
+  'setKeyboardType',
   ...QUIT_ACTIONS
 ]
 
 const PREFERRED_CLIENTS: readonly PreferredClient[] = ['kakao', 'global', 'ask']
+const KEYBOARD_TYPES: readonly KeyboardType[] = ['launcher', 'steam']
 
 // 글자 입력을 마치고 다른 화면으로 가는 조작. 런처가 연 키보드가 있으면 함께 닫는다.
 const LEAVING_ACTIONS: readonly ToolbarAction[] = [
@@ -144,6 +161,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const state: LauncherState = {
     preferredClient: settings.preferredClient,
     autoKeyboard: settings.autoKeyboard,
+    keyboardType: settings.keyboardType,
+    keyboardOpen: false,
     panelOpen: false,
     error: null,
     updateReady: options.updateStatus?.phase === 'ready',
@@ -161,14 +180,22 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     resolve: (choice: InstallChoice) => void
   } | null = null
   let retryUrl: string | null = null
-  const keyboard = createSteamKeyboard((url) => shell.openExternal(url))
-  // 로그인·인증 페이지의 입력칸에 포커스가 가면 Steam 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
+  const steamKeyboard = createSteamKeyboard((url) => shell.openExternal(url))
+  const launcherKeyboard = createLauncherKeyboard((open) => showLauncherKeyboard(open))
+  const keyboard = (): KeyboardControl =>
+    state.keyboardType === 'steam' ? steamKeyboard : launcherKeyboard
+  // 로그인·인증 페이지의 입력칸에 포커스가 가면 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
   const onTextFocus = (event: Electron.IpcMainEvent): void => {
     // 자동으로 열지 않는 경우에도, 직접 연 키보드가 다음 칸으로 넘어간 뒤에 닫히면 안 된다.
-    keyboard.keep()
+    keyboard().keep()
     if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
     if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
-    keyboard.request()
+    keyboard().request()
+  }
+  const onTextDone = (): void => keyboard().dismiss()
+  // Steam 키보드가 떠 있으면 페이지가 눌리지 않으므로 런처 키보드만 닫으면 된다.
+  const onTextLeave = (contents: Electron.WebContents): void => {
+    if (contents === visiblePage()) launcherKeyboard.dismiss()
   }
 
   const mainWindow = new BrowserWindow({
@@ -194,6 +221,11 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     }
   })
   const web = content.webContents
+  const { cookies } = web.session
+  // 쿠키는 평소 조금 뒤에 저장된다. 로그인 직후에 덱이 꺼져도 다시 로그인하지 않게 바로 저장한다.
+  const saveLogin = (): void => {
+    cookies.flushStore().catch((error) => console.warn('Unable to save cookies:', error))
+  }
   mainWindow.contentView.addChildView(content)
 
   const repaint = (): void => {
@@ -209,10 +241,16 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const onActivity = (_event: Electron.Event, input: Electron.InputEvent): void => {
     if (!input.type.endsWith('Move')) repainter.request()
   }
+  const onPageActivity = (event: Electron.Event, input: Electron.InputEvent): void => {
+    if (input.type === 'mouseDown') launcherKeyboard.hold(true)
+    else if (input.type === 'mouseUp') launcherKeyboard.hold(false)
+    onActivity(event, input)
+  }
 
   const siteArea = (): Electron.Rectangle => {
     const { width, height } = mainWindow.getContentBounds()
-    return { x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }
+    const used = TOOLBAR_HEIGHT + (state.keyboardOpen ? KEYBOARD_HEIGHT : 0)
+    return { x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - used) }
   }
 
   // 설정창, 종료 확인 같은 런처 화면이 떠 있지 않아 사이트와 팝업이 보이는 상태인지
@@ -257,8 +295,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const popups = createPopupStack(mainWindow, {
     area: siteArea,
     onTextFocus,
-    onTextDone: keyboard.dismiss,
-    onActivity,
+    onTextDone,
+    onTextLeave,
+    onActivity: onPageActivity,
     onFocus: keepFocus,
     onInput: (event, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') {
@@ -274,7 +313,10 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       ...(isKeyboardOrigin(url) ? { overrideBrowserWindowOptions: popupWindowOptions } : {})
     }),
     onChange: () => {
-      if (popups.count() === 0) keyboard.dismiss()
+      if (popups.count() === 0) {
+        keyboard().dismiss()
+        saveLogin()
+      }
       if (siteVisible()) focusVisible()
       publish()
     }
@@ -287,9 +329,33 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   layout()
   mainWindow.on('resize', layout)
 
+  const showLauncherKeyboard = (open: boolean): void => {
+    if (mainWindow.isDestroyed() || open === state.keyboardOpen) return
+    state.keyboardOpen = open
+    layout()
+    publish()
+  }
+
+  // 런처 키보드에서 누른 키를 지금 보이는 페이지에 넣는다. 누른 글자는 저장하거나 기록하지 않는다.
+  const typeKey = (key: unknown): void => {
+    const events = keyEvents(key)
+    const page = visiblePage()
+    if (!events || !state.keyboardOpen || page.isDestroyed()) return
+    // 글자를 넣을 때마다 포커스를 옮기면 페이지가 매번 '칸을 나갔다가 들어옴'으로 처리한다. 그래서 칸을 옮길 수 있는
+    // 키에서만 돌려준다. 포커스가 없으면 다음 칸으로 넘어가도 입력칸 알림이 오지 않아 키보드가 닫힌다.
+    if (key === 'Enter' || key === 'Tab') page.focus()
+    events.forEach((event) => page.sendInputEvent(event))
+    repainter.request()
+  }
+
   const publish = (): void => {
     if (mainWindow.isDestroyed()) return
     state.popupOpen = popups.count() > 0
+    // 설정이나 종료 확인처럼 페이지를 가리는 화면이 뜨면 키보드도 치운다.
+    if (state.keyboardOpen && !siteVisible()) {
+      state.keyboardOpen = false
+      layout()
+    }
     // 사이트 화면이 사라진 뒤에도 설정과 종료는 쓸 수 있어야 한다.
     if (!web.isDestroyed()) content.setVisible(siteVisible())
     popups.setVisible(siteVisible())
@@ -373,7 +439,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       return
     }
     if (action === 'selectInstall') return
-    if (LEAVING_ACTIONS.includes(action)) keyboard.dismiss()
+    // 뒤로는 런처 키보드가 떠 있으면 키보드만 닫는다.
+    if (action === 'back' && state.keyboardOpen) {
+      launcherKeyboard.close()
+      return
+    }
+    if (LEAVING_ACTIONS.includes(action)) keyboard().dismiss()
     // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다. 설정 버튼은 바로 설정창으로 넘어간다.
     if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
       state.quitPrompt = null
@@ -442,7 +513,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         mainWindow.webContents.focus()
         break
       case 'openKeyboard':
-        keyboard.request({ force: true })
+        // 닫을 때는 포커스를 돌려주지 않는다. 돌려주면 입력칸 알림이 와서 다시 열린다.
+        if (state.keyboardOpen) {
+          launcherKeyboard.close()
+          return
+        }
+        keyboard().request({ force: true })
         // 툴바 버튼을 누르면 입력칸이 포커스를 잃는다. 글자가 입력칸으로 가도록 사이트로 돌려준다.
         if (siteVisible()) focusVisible()
         break
@@ -450,6 +526,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         if (typeof value === 'boolean') {
           state.autoKeyboard = value
           saveSettings({ autoKeyboard: value })
+        }
+        break
+      case 'setKeyboardType':
+        if (KEYBOARD_TYPES.includes(value as KeyboardType)) {
+          state.keyboardType = value as KeyboardType
+          saveSettings({ keyboardType: state.keyboardType })
         }
         break
       case 'togglePanel':
@@ -494,6 +576,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   mainWindow.webContents.ipc.handle('launcher:get-state', () => {
     return state
   })
+  mainWindow.webContents.ipc.handle('launcher:key', (_event, key: unknown) => typeKey(key))
   // 게임패드는 게임과 같이 쓰므로, 게임이 돌거나 런처 창이 앞에 없을 때 누른 버튼은 무시한다.
   mainWindow.webContents.ipc.handle(
     'launcher:gamepad',
@@ -544,6 +627,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     publish()
   })
   web.on('did-navigate', () => {
+    onTextLeave(web)
+    // 로그인이 끝나면 페이지가 바뀌거나 로그인 창이 닫힌다.
+    saveLogin()
     web.setZoomFactor(ZOOM_FACTOR)
     state.error = null
     retryUrl = null
@@ -552,12 +638,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   web.on('did-navigate-in-page', publish)
 
   web.ipc.on('launcher:text-focus', onTextFocus)
-  web.ipc.on('launcher:text-done', keyboard.dismiss)
+  web.ipc.on('launcher:text-done', onTextDone)
+  web.ipc.on('launcher:text-leave', () => onTextLeave(web))
   web.on('focus', () => keepFocus(web))
   // 사이트 페이지가 window.close()를 불러도 런처가 꺼지지 않게 한다. 브라우저의 일반 탭과 같은 동작이다.
   web.ipc.on('launcher:close-request', () => console.info('Ignored window.close() from the site'))
   web.on('content-bounds-updated', (event) => event.preventDefault())
-  web.on('input-event', onActivity)
+  web.on('input-event', onPageActivity)
   mainWindow.webContents.on('input-event', onActivity)
   mainWindow.on('focus', repainter.request)
 

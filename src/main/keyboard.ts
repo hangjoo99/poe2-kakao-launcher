@@ -1,5 +1,7 @@
-// 스팀덱 게임 모드에서 글자 입력칸을 누르면 Steam 화상 키보드를 띄운다.
-// 비 Steam 앱은 Steam이 키보드를 자동으로 열어 주지 않아서(STEAM + X 필요), 런처가 Steam에 요청한다.
+import type { KeyboardInputEvent } from 'electron'
+
+// 스팀덱 게임 모드에서 글자 입력칸을 누르면 화상 키보드를 띄운다. 런처 키보드(기본)와 Steam 키보드 중에서 고를 수 있다.
+// Steam 키보드는 비 Steam 앱에서 자동으로 열리지 않아서(STEAM + X 필요), 런처가 Steam에 요청한다.
 export const KEYBOARD_URL = 'steam://open/keyboard'
 export const KEYBOARD_CLOSE_URL = 'steam://close/keyboard'
 
@@ -27,7 +29,7 @@ export function shouldAutoOpenKeyboard(env: Record<string, string | undefined>):
   return env.XDG_CURRENT_DESKTOP?.toUpperCase() !== 'KDE'
 }
 
-export interface SteamKeyboard {
+export interface KeyboardControl {
   request: (options?: { force?: boolean }) => void
   // 런처가 연 키보드가 있을 때만 닫는다. STEAM + X로 직접 연 키보드는 건드리지 않는다.
   dismiss: () => void
@@ -43,13 +45,13 @@ export const DISMISS_DELAY_MS = 400
 export const REOPEN_GAP_MS = 150
 
 // 입력칸을 옮길 때마다 요청이 몰리지 않도록 자동 요청은 일정 간격으로 줄인다. 실패해도 런처 동작에는 영향이 없다.
-// 키보드가 떠 있으면 다른 버튼이 눌리지 않으므로, 입력을 마치면(Enter, 로그인 창 닫힘) 바로 닫는다.
+// Steam 키보드가 떠 있는 동안에는 터치가 모두 Steam으로 가서 다른 버튼이 눌리지 않는다. 입력을 마치면(Enter, 로그인 창 닫힘) 바로 닫는다.
 export function createSteamKeyboard(
   open: (url: string) => Promise<void>,
   now: () => number = Date.now,
   minGapMs = 1500,
   warn: (message: string, error: unknown) => void = console.warn
-): SteamKeyboard {
+): KeyboardControl {
   let last = -Infinity
   let closedAt = -Infinity
   let opened = false
@@ -88,4 +90,87 @@ export function createSteamKeyboard(
       }, DISMISS_DELAY_MS)
     }
   }
+}
+
+export interface LauncherKeyboard extends KeyboardControl {
+  close: () => void
+  // 페이지를 누르기 시작할 때 true, 손을 뗄 때 false
+  hold: (pressed: boolean) => void
+}
+
+// 손을 뗀 사실이 페이지에 먼저 전달되도록 잠깐 기다린다.
+export const RELEASE_DELAY_MS = 50
+
+// 런처 화면 아래쪽에 그리는 키보드. 뜨고 닫힐 때 페이지 크기가 바뀐다.
+// 누르고 있는 동안 크기가 바뀌면 누른 자리가 어긋나 글자가 선택되거나 버튼이 눌리지 않는다. 그래서 손을 뗀 뒤에 바꾼다.
+export function createLauncherKeyboard(show: (open: boolean) => void): LauncherKeyboard {
+  let held = false
+  let pending: boolean | undefined
+  let closing: ReturnType<typeof setTimeout> | undefined
+  let releasing: ReturnType<typeof setTimeout> | undefined
+  const apply = (open: boolean): void => {
+    if (held) pending = open
+    else show(open)
+  }
+  const keep = (): void => {
+    clearTimeout(closing)
+    if (pending === false) pending = undefined
+  }
+  return {
+    keep,
+    request: ({ force = false } = {}): void => {
+      keep()
+      // 툴바 버튼으로 열 때는 페이지를 누르고 있지 않다. 끌어서 놓기처럼 손을 뗀 신호가 오지 않은 경우를 푼다.
+      if (force) held = false
+      apply(true)
+    },
+    dismiss: (): void => {
+      keep()
+      closing = setTimeout(() => apply(false), DISMISS_DELAY_MS)
+    },
+    close: (): void => {
+      clearTimeout(closing)
+      pending = undefined
+      show(false)
+    },
+    hold: (pressed): void => {
+      clearTimeout(releasing)
+      if (pressed) {
+        held = true
+        return
+      }
+      releasing = setTimeout(() => {
+        held = false
+        const open = pending
+        pending = undefined
+        if (open !== undefined) show(open)
+      }, RELEASE_DELAY_MS)
+    }
+  }
+}
+
+// 런처 키보드에서 누른 키를 페이지에 보낼 입력으로 바꾼다. 영문, 숫자, 기호 한 글자와 아래 세 키만 받는다.
+export function keyEvents(key: unknown): KeyboardInputEvent[] | null {
+  if (key === 'Backspace' || key === 'Tab') {
+    return [
+      { type: 'keyDown', keyCode: key },
+      { type: 'keyUp', keyCode: key }
+    ]
+  }
+  if (key === 'Enter') {
+    return [
+      { type: 'keyDown', keyCode: 'Return' },
+      { type: 'char', keyCode: '\r' },
+      { type: 'keyUp', keyCode: 'Return' }
+    ]
+  }
+  if (typeof key !== 'string' || !/^[ -~]$/.test(key)) return null
+  const modifiers: KeyboardInputEvent['modifiers'] = /[A-Z~!@#$%^&*()_+{}|:"<>?]/.test(key)
+    ? ['shift']
+    : []
+  return [
+    { type: 'keyDown', keyCode: key, modifiers },
+    { type: 'char', keyCode: key, modifiers },
+    { type: 'keyUp', keyCode: key, modifiers }
+  ]
 }

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
-import { initializeApp, createWindow, TOOLBAR_HEIGHT, type LauncherState } from '../app'
+import {
+  initializeApp,
+  createWindow,
+  KEYBOARD_HEIGHT,
+  TOOLBAR_HEIGHT,
+  type LauncherState
+} from '../app'
 import { createUpdaterHandlers } from '../updater'
 import { onGameRunningChange, poe2Launch } from '../poe2launch'
 import { updateSettings } from '../settings'
@@ -69,7 +75,9 @@ const mocks = vi.hoisted(() => {
     focus: vi.fn(),
     canGoBack: vi.fn(() => false),
     goBack: vi.fn(),
-    clearHistory: vi.fn()
+    clearHistory: vi.fn(),
+    sendInputEvent: vi.fn(),
+    session: { cookies: { flushStore: vi.fn(() => Promise.resolve()) } }
   }
   const view = { webContents: content, setBounds: vi.fn(), setVisible: vi.fn() }
   const makePopupView = (webContents: unknown): Record<string, ReturnType<typeof vi.fn>> =>
@@ -179,7 +187,14 @@ type OpenHandler = (details: { url: string }) => {
 
 interface FakePopup {
   contents: Record<
-    'on' | 'once' | 'close' | 'focus' | 'reload' | 'isDestroyed' | 'setWindowOpenHandler',
+    | 'on'
+    | 'once'
+    | 'close'
+    | 'focus'
+    | 'reload'
+    | 'isDestroyed'
+    | 'sendInputEvent'
+    | 'setWindowOpenHandler',
     ReturnType<typeof vi.fn>
   > & { focusedFrame?: { parent: unknown } | null }
   view: Record<string, ReturnType<typeof vi.fn>>
@@ -213,6 +228,7 @@ function openPopup(
     }),
     focus: vi.fn(),
     reload: vi.fn(),
+    sendInputEvent: vi.fn(),
     setWindowOpenHandler: vi.fn()
   }
   const returned = response.createWindow!({
@@ -1034,6 +1050,7 @@ describe('Steam keyboard', () => {
     vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/home/deck/.local/share/Steam/steamapps/compatdata/999')
     vi.stubEnv('XDG_CURRENT_DESKTOP', 'gamescope')
     createWindow()
+    action('setKeyboardType', 'steam')
     textFocus = siteIpc('launcher:text-focus')
   })
 
@@ -1190,6 +1207,238 @@ describe('Steam keyboard', () => {
       expect(mocks.shell.openExternal).toHaveBeenLastCalledWith(KEYBOARD_CLOSE_URL)
     }
     expect(mocks.shell.openExternal).toHaveBeenCalledTimes(8)
+  })
+})
+
+describe('launcher keyboard', () => {
+  const LOGIN = { senderFrame: { url: 'https://accounts.kakao.com/login' } }
+  const isOpen = (): boolean => lastState().keyboardOpen
+  const type = (key: unknown): void => mocks.ipcHandlers.get('launcher:key')!({}, key)
+  const siteHeight = (): number =>
+    (mocks.view.setBounds.mock.calls.at(-1)![0] as { height: number }).height
+  const FULL = 800 - TOOLBAR_HEIGHT
+  // Proton에서는 다시 그리기가 계속 반복되므로 모든 타이머가 끝나기를 기다릴 수 없다.
+  const settle = (): void => void vi.advanceTimersByTime(3000)
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '/home/deck/.local/share/Steam/steamapps/compatdata/999')
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'gamescope')
+    createWindow()
+    action('focusToolbar')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
+  it('is the default: a login field opens it, makes room for it and never asks Steam', () => {
+    expect(isOpen()).toBe(false)
+    expect(siteHeight()).toBe(FULL)
+    siteIpc('launcher:text-focus')(LOGIN)
+    expect(isOpen()).toBe(true)
+    expect(siteHeight()).toBe(FULL - KEYBOARD_HEIGHT)
+    const popup = openPopup()
+    expect(popup.view.setBounds.mock.calls[0][0]).toMatchObject({ height: FULL - KEYBOARD_HEIGHT })
+    siteIpc('launcher:text-done')({})
+    settle()
+    expect(isOpen()).toBe(false)
+    expect(siteHeight()).toBe(FULL)
+    expect(popup.view.setBounds.mock.calls.at(-1)![0]).toMatchObject({ height: FULL })
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('follows the automatic opening rules of the Steam keyboard', () => {
+    siteIpc('launcher:text-focus')({ senderFrame: { url: 'https://evil.example/' } })
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
+    siteIpc('launcher:text-focus')(LOGIN)
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'gamescope')
+    action('setAutoKeyboard', false)
+    siteIpc('launcher:text-focus')(LOGIN)
+    expect(isOpen()).toBe(false)
+  })
+
+  it('stays open on the next field and closes when typing ends elsewhere', () => {
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', LOGIN)
+    popup.ipc('launcher:text-done')
+    popup.ipc('launcher:text-focus', LOGIN)
+    settle()
+    expect(isOpen()).toBe(true)
+
+    popup.ipc('launcher:text-leave')
+    popup.ipc('launcher:text-focus', LOGIN)
+    settle()
+    expect(isOpen()).toBe(true)
+
+    popup.ipc('launcher:text-leave')
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  it('closes when the visible page moves on, but not when a page behind it does', () => {
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', LOGIN)
+    mocks.contentEvents.emit('did-navigate')
+    settle()
+    expect(isOpen()).toBe(true)
+    popup.emit('did-navigate')
+    settle()
+    expect(isOpen()).toBe(false)
+
+    popup.ipc('launcher:text-focus', LOGIN)
+    popup.contents.close()
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  it('does not resize the page while it is being pressed', () => {
+    const popup = openPopup()
+    popup.emit('input-event', {}, { type: 'mouseDown' })
+    popup.ipc('launcher:text-focus', LOGIN)
+    settle()
+    expect(isOpen()).toBe(false)
+    popup.emit('input-event', {}, { type: 'mouseUp' })
+    settle()
+    expect(isOpen()).toBe(true)
+
+    popup.ipc('launcher:text-leave')
+    popup.emit('input-event', {}, { type: 'mouseDown' })
+    settle()
+    expect(isOpen()).toBe(true)
+    popup.emit('input-event', {}, { type: 'mouseUp' })
+    settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  it('opens from the toolbar button even if a page press never ended', () => {
+    mocks.contentEvents.emit('input-event', {}, { type: 'mouseDown' })
+    action('openKeyboard')
+    expect(isOpen()).toBe(true)
+  })
+
+  it('opens and closes from the toolbar button, returning focus only when it opens', () => {
+    vi.stubEnv('STEAM_COMPAT_DATA_PATH', '')
+    mocks.content.focus.mockClear()
+    action('openKeyboard')
+    expect(isOpen()).toBe(true)
+    expect(mocks.content.focus).toHaveBeenCalledOnce()
+    action('openKeyboard')
+    expect(isOpen()).toBe(false)
+    expect(mocks.content.focus).toHaveBeenCalledOnce()
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('closes first when going back and leaves the page alone', () => {
+    const popup = openPopup()
+    popup.ipc('launcher:text-focus', LOGIN)
+    action('back')
+    expect(isOpen()).toBe(false)
+    expect(popup.contents.close).not.toHaveBeenCalled()
+    action('back')
+    expect(popup.contents.close).toHaveBeenCalledOnce()
+  })
+
+  it('goes away behind the settings, quit check, errors and a running game', () => {
+    const press =
+      (name: string): (() => void) =>
+      (): void =>
+        action(name)
+    const game =
+      (running: boolean): (() => void) =>
+      (): void =>
+        vi.mocked(onGameRunningChange).mock.calls.at(-1)![0](running)
+    const failLoad = (): void =>
+      mocks.contentEvents.emit('did-fail-load', {}, -105, 'offline', HOME_URL, true)
+    const covers: Array<[() => void, () => void]> = [
+      [press('togglePanel'), press('togglePanel')],
+      [press('quit'), press('cancelQuit')],
+      [failLoad, press('retry')],
+      [game(true), game(false)]
+    ]
+    for (const [cover, uncover] of covers) {
+      siteIpc('launcher:text-focus')(LOGIN)
+      expect(isOpen()).toBe(true)
+      cover()
+      expect(isOpen()).toBe(false)
+      expect(siteHeight()).toBe(FULL)
+      action('openKeyboard')
+      expect(isOpen()).toBe(false)
+      uncover()
+      expect(isOpen()).toBe(false)
+    }
+  })
+
+  it('types into the visible page only while it is open', () => {
+    const popup = openPopup()
+    type('a')
+    expect(popup.contents.sendInputEvent).not.toHaveBeenCalled()
+    popup.ipc('launcher:text-focus', LOGIN)
+    popup.contents.focus.mockClear()
+    type('a')
+    type('A')
+    type('Backspace')
+    expect(popup.contents.sendInputEvent.mock.calls.flat()).toEqual([
+      { type: 'keyDown', keyCode: 'a', modifiers: [] },
+      { type: 'char', keyCode: 'a', modifiers: [] },
+      { type: 'keyUp', keyCode: 'a', modifiers: [] },
+      { type: 'keyDown', keyCode: 'A', modifiers: ['shift'] },
+      { type: 'char', keyCode: 'A', modifiers: ['shift'] },
+      { type: 'keyUp', keyCode: 'A', modifiers: ['shift'] },
+      { type: 'keyDown', keyCode: 'Backspace' },
+      { type: 'keyUp', keyCode: 'Backspace' }
+    ])
+    // 글자를 넣을 때마다 포커스를 옮기지 않는다. 칸을 옮길 수 있는 키에서만 돌려준다.
+    expect(popup.contents.focus).not.toHaveBeenCalled()
+    type('Enter')
+    type('Tab')
+    expect(popup.contents.focus).toHaveBeenCalledTimes(2)
+    expect(mocks.content.sendInputEvent).not.toHaveBeenCalled()
+
+    popup.contents.sendInputEvent.mockClear()
+    for (const bad of ['가', 'ab', '', 'Escape', 'F5', '\n', 7, null, undefined, {}]) type(bad)
+    expect(popup.contents.sendInputEvent).not.toHaveBeenCalled()
+  })
+
+  it('never writes typed keys to the log or the settings', () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => undefined)
+    )
+    siteIpc('launcher:text-focus')(LOGIN)
+    vi.mocked(updateSettings).mockClear()
+    mocks.window.webContents.send.mockClear()
+    for (const key of 'pw1!') type(key)
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    expect(updateSettings).not.toHaveBeenCalled()
+    expect(mocks.window.webContents.send).not.toHaveBeenCalled()
+    spies.forEach((spy) => spy.mockRestore())
+  })
+
+  it('can be swapped for the Steam keyboard, and the choice is saved', () => {
+    action('setKeyboardType', 'steam')
+    expect(updateSettings).toHaveBeenCalledWith({ keyboardType: 'steam' })
+    siteIpc('launcher:text-focus')(LOGIN)
+    expect(isOpen()).toBe(false)
+    expect(mocks.shell.openExternal).toHaveBeenCalledWith('steam://open/keyboard')
+    action('setKeyboardType', 'other')
+    expect(lastState().keyboardType).toBe('steam')
+  })
+})
+
+describe('saved login', () => {
+  const flush = mocks.content.session.cookies.flushStore
+
+  it('is written to disk as soon as the login window closes or the site moves on', () => {
+    createWindow()
+    const login = openPopup()
+    const verify = openPopup('https://identity.example/verify', login.openHandler)
+    login.contents.close()
+    expect(flush).not.toHaveBeenCalled()
+    verify.contents.close()
+    expect(flush).toHaveBeenCalledOnce()
+    mocks.contentEvents.emit('did-navigate')
+    expect(flush).toHaveBeenCalledTimes(2)
   })
 })
 

@@ -16,6 +16,8 @@ export interface PopupHooks {
   area: () => Rectangle
   onTextFocus: (event: IpcMainEvent) => void
   onTextDone: () => void
+  // 입력칸이 아닌 곳을 눌렀거나 다른 페이지로 넘어가서 입력칸이 없어졌을 때 부른다.
+  onTextLeave: (contents: WebContents) => void
   onInput: (event: Event, input: Input) => void
   // 누르기나 글자 입력처럼 화면이 바뀔 만한 일이 있을 때 부른다.
   onActivity: (event: Event, input: InputEvent) => void
@@ -75,6 +77,8 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
 
       contents.ipc.on('launcher:text-focus', hooks.onTextFocus)
       contents.ipc.on('launcher:text-done', hooks.onTextDone)
+      contents.ipc.on('launcher:text-leave', () => hooks.onTextLeave(contents))
+      contents.on('did-navigate', () => hooks.onTextLeave(contents))
       contents.ipc.on('launcher:close-request', () => {
         if (!contents.isDestroyed()) contents.close()
       })

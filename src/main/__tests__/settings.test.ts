@@ -46,11 +46,23 @@ describe('settings', () => {
     expect(loadSettings().autoKeyboard).toBe(true)
   })
 
+  it('keeps the keyboard choice and ignores an unknown one', () => {
+    files.set(settingsPath, JSON.stringify({ keyboardType: 'steam' }))
+    expect(loadSettings().keyboardType).toBe('steam')
+    files.set(settingsPath, JSON.stringify({ keyboardType: 'other' }))
+    expect(loadSettings().keyboardType).toBe('launcher')
+  })
+
   it('persists updates through a temp file rename', () => {
     files.set(settingsPath, JSON.stringify({ preferredClient: 'kakao', zoomFactor: 0.95 }))
     const saved = updateSettings({ preferredClient: 'ask' })
 
-    expect(saved).toEqual({ schemaVersion: 1, preferredClient: 'ask', autoKeyboard: true })
+    expect(saved).toEqual({
+      schemaVersion: 1,
+      preferredClient: 'ask',
+      autoKeyboard: true,
+      keyboardType: 'launcher'
+    })
     expect(JSON.parse(files.get(settingsPath)!)).toEqual(saved)
     expect(files.has(`${settingsPath}.tmp`)).toBe(false)
     expect(fs.renameSync).toHaveBeenCalledWith(`${settingsPath}.tmp`, settingsPath)
