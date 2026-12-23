@@ -149,6 +149,20 @@ class InspectorTest(unittest.TestCase):
         self.assertEqual(test["status"], "installed")
         self.assertEqual(test["target"], f'"{target}"')
 
+    def test_installer_names(self):
+        for name, counts in [
+            ("POE2-Launcher.v0.1.14.4", [0, 1]),
+            ("POE2-Launcher.v0.1.14", [0, 0]),
+            ("poe2-kakao-launcher-test-v0.1.14-setup", [0, 1]),
+            ("poe2-kakao-launcher-setup", [1, 0]),
+        ]:
+            for suffix in ("", " (1)", "(1)"):
+                with self.subTest(name=name, suffix=suffix):
+                    record = self.setup_record()
+                    record["Exe"] = f'"/Downloads/{name}{suffix}.exe"'
+                    self.write_shortcuts([record])
+                    self.assertEqual([c["shortcut_count"] for c in self.run_cli()["cases"]], counts)
+
     def test_setup_registered_without_installed_file(self):
         self.write_shortcuts([self.setup_record()])
         (self.steam / "steamapps/compatdata" / str(self.appid) / "pfx").mkdir(parents=True)

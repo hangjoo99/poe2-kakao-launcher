@@ -54,7 +54,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-installer
-          path: dist/*-test-*-setup.exe
+          path: dist/POE2-Launcher.v*.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -120,7 +120,9 @@ jobs:
 
       - name: Install launcher silently
         run: |
-          SETUP="$(ls installer/*-setup.exe | head -n1)"
+          installers=(installer/POE2-Launcher.v*.exe)
+          SETUP="${installers[0]}"
+          test -f "$SETUP" || { echo "::error::Missing installer/POE2-Launcher.v*.exe"; exit 1; }
           timeout 900 python3 -S "$UMU_RUN" "$SETUP" /S
           APP="$WINEPREFIX/drive_c/POE2LauncherTest/poe2-kakao-launcher-test.exe"
           test -f "$APP" || { echo "::error::test build not installed at C:\\POE2LauncherTest"; find "$WINEPREFIX/drive_c" -maxdepth 3 -iname '*poe2*'; exit 1; }
@@ -129,7 +131,9 @@ jobs:
       - name: Re-run setup like Steam and capture screen
         run: |
           mkdir -p evidence
-          SETUP="$(ls installer/*-setup.exe | head -n1)"
+          installers=(installer/POE2-Launcher.v*.exe)
+          SETUP="${installers[0]}"
+          test -f "$SETUP" || { echo "::error::Missing installer/POE2-Launcher.v*.exe"; exit 1; }
           APP="$WINEPREFIX/drive_c/POE2LauncherTest/poe2-kakao-launcher-test.exe"
           BEFORE="$(stat -c %Y "$APP")"
           # Steam에 등록된 대상이 설치 파일이어도 두 번째 실행은 설치 없이 설치된 런처를 열어야 한다.

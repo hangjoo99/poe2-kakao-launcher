@@ -19,7 +19,8 @@ BUILDS = {
     "test": ("POE2LauncherTest", "poe2-kakao-launcher-test.exe"),
 }
 SETUP = re.compile(
-    r"poe2-kakao-launcher(?P<test>-test)?(?:-[^/\\]+)?-setup(?: \(\d+\))?\.exe",
+    r"(?:poe2-kakao-launcher(?P<test>-test)?(?:-[^/\\]+)?-setup|"
+    r"(?P<build>POE2-Launcher\.v\d+(?:\.\d+){3}))(?: ?\(\d+\))?\.exe",
     re.IGNORECASE,
 )
 STATUS = {
@@ -159,7 +160,7 @@ def shortcut_references(record):
         name = re.split(r"[/\\]", value)[-1]
         setup = SETUP.fullmatch(name)
         if setup:
-            channel = "test" if setup.group("test") else "production"
+            channel = "test" if setup.group("test") or setup.group("build") else "production"
             references.setdefault(channel, []).append(("setup", value))
         else:
             for channel, (directory, exe) in BUILDS.items():
