@@ -69,7 +69,8 @@ export function createSteamKeyboard(
       if (!force && time - last < minGapMs) return
       last = time
       opened = true
-      const wait = closedAt + REOPEN_GAP_MS - time
+      // 절전에서 깨어날 때처럼 시계가 뒤로 가도 이 간격보다 오래 기다리지 않는다.
+      const wait = Math.min(closedAt + REOPEN_GAP_MS - time, REOPEN_GAP_MS)
       if (wait > 0) setTimeout(sendOpen, wait)
       else sendOpen()
     },

@@ -131,6 +131,19 @@ describe('createSteamKeyboard', () => {
     expect(open).toHaveBeenCalledTimes(5)
   })
 
+  it('does not wait longer than the gap when the clock is set back', () => {
+    const open = vi.fn(() => Promise.resolve())
+    let time = 100_000
+    const keyboard = createSteamKeyboard(open, () => time)
+    keyboard.request()
+    keyboard.dismiss()
+    vi.runAllTimers()
+    time -= 60_000
+    keyboard.request()
+    vi.advanceTimersByTime(REOPEN_GAP_MS)
+    expect(open.mock.calls).toEqual([[KEYBOARD_URL], [KEYBOARD_CLOSE_URL], [KEYBOARD_URL]])
+  })
+
   it('can call off a pending close without opening anything', () => {
     const open = vi.fn(() => Promise.resolve())
     const keyboard = createSteamKeyboard(open)
