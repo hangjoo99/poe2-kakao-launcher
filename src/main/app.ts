@@ -4,7 +4,9 @@ import { randomUUID } from 'crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { isLaunchUrl } from './launchUrl'
-import { createKeyboardOpener, isKeyboardOrigin, shouldAutoOpenKeyboard } from './keyboard'
+import { createSteamKeyboard, isKeyboardOrigin, shouldAutoOpenKeyboard } from './keyboard'
+import { createPopupStack } from './popups'
+import { createRepainter } from './repaint'
 import {
   onGameRunningChange,
   poe2Launch,
@@ -133,14 +135,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     resolve: (choice: InstallChoice) => void
   } | null = null
   let retryUrl: string | null = null
-  // 사이트가 연 팝업은 테두리가 없어 스스로 닫을 방법이 없다. 툴바와 단축키로 닫을 수 있게 추적한다.
-  const popups: BrowserWindow[] = []
-  const requestKeyboard = createKeyboardOpener((url) => shell.openExternal(url))
+  const keyboard = createSteamKeyboard((url) => shell.openExternal(url))
   // 로그인·인증 페이지의 입력칸에 포커스가 가면 Steam 키보드를 연다(게임 모드에서만, 설정으로 끌 수 있다).
   const onTextFocus = (event: Electron.IpcMainEvent): void => {
     if (!state.autoKeyboard || !shouldAutoOpenKeyboard(process.env)) return
     if (!isKeyboardOrigin(event.senderFrame?.url ?? '')) return
-    requestKeyboard()
+    keyboard.request()
   }
 
   const mainWindow = new BrowserWindow({
@@ -168,42 +168,71 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   const web = content.webContents
   mainWindow.contentView.addChildView(content)
 
-  const layout = (): void => {
+  const repainter = createRepainter(() => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.invalidate()
+  })
+
+  const siteArea = (): Electron.Rectangle => {
     const { width, height } = mainWindow.getContentBounds()
-    content.setBounds({
-      x: 0,
-      y: TOOLBAR_HEIGHT,
-      width,
-      height: Math.max(0, height - TOOLBAR_HEIGHT)
-    })
+    return { x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }
+  }
+
+  // 설정창, 종료 확인 같은 런처 화면이 떠 있지 않아 사이트와 팝업이 보이는 상태인지
+  const siteVisible = (): boolean =>
+    !state.panelOpen &&
+    state.error === null &&
+    !state.resting &&
+    state.quitPrompt === null &&
+    state.installPrompt === null
+
+  const popupWindowOptions: Electron.BrowserWindowConstructorOptions = {
+    webPreferences: {
+      preload: join(__dirname, REMOTE_PRELOAD),
+      // 사이트 화면과 같은 설정. 주소가 바뀌어도 preload(입력칸 포커스 알림)가 유지되도록 명시한다.
+      sandbox: false
+    }
+  }
+
+  const popups = createPopupStack(mainWindow, {
+    area: siteArea,
+    onTextFocus,
+    onActivity: repainter.request,
+    onInput: (event, input, close) => {
+      if (input.type !== 'keyDown') return
+      if (input.key === 'Enter') keyboard.dismiss()
+      if (input.key === 'Escape' || shortcutFor(input) === 'back') {
+        event.preventDefault()
+        close()
+      }
+    },
+    // 본인 확인처럼 로그인 창이 새 창을 열고 스스로 닫혀도 새 창은 남아 있어야 한다.
+    onWindowOpen: (url) => ({
+      action: 'allow',
+      outlivesOpener: true,
+      createWindow: popups.open,
+      ...(isKeyboardOrigin(url) ? { overrideBrowserWindowOptions: popupWindowOptions } : {})
+    }),
+    onChange: () => {
+      if (popups.count() === 0) keyboard.dismiss()
+      if (siteVisible() && !web.isDestroyed()) (popups.top() ?? web).focus()
+      publish()
+    }
+  })
+
+  const layout = (): void => {
+    content.setBounds(siteArea())
+    popups.layout()
   }
   layout()
   mainWindow.on('resize', layout)
 
   const publish = (): void => {
     if (mainWindow.isDestroyed() || web.isDestroyed()) return
-    state.popupOpen = popups.length > 0
-    content.setVisible(
-      !state.panelOpen &&
-        state.error === null &&
-        !state.resting &&
-        state.quitPrompt === null &&
-        state.installPrompt === null
-    )
+    state.popupOpen = popups.count() > 0
+    content.setVisible(siteVisible())
+    popups.setVisible(siteVisible())
     mainWindow.webContents.send('launcher:state', state)
-  }
-
-  const closeTopPopup = (): boolean => {
-    const popup = popups.pop()
-    if (!popup) return false
-    if (!popup.isDestroyed()) popup.close()
-    return true
-  }
-
-  const closeAllPopups = (): void => {
-    while (closeTopPopup()) {
-      // 모든 팝업을 닫는다.
-    }
+    repainter.request()
   }
 
   const finishInstallPicker = (choice: InstallChoice): void => {
@@ -247,7 +276,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         row({ kind: 'manual' }, { label: '실행 파일 직접 선택 (고급)' }),
         row({ kind: 'cancel' }, { label: '취소', safe: true })
       ]
-      closeAllPopups()
+      popups.closeAll()
       publish()
       mainWindow.webContents.focus()
     })
@@ -281,9 +310,17 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       return
     }
     if (action === 'selectInstall') return
-    // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다.
+    // 종료 확인 중에는 B·Y 같은 다른 조작이 확인 화면만 닫는다. 설정 버튼은 바로 설정창으로 넘어간다.
     if (state.quitPrompt !== null && !QUIT_ACTIONS.includes(action)) {
       state.quitPrompt = null
+      if (action !== 'togglePanel') {
+        publish()
+        return
+      }
+    }
+    // 설정창에서 뒤로를 누르면 설정창만 닫고, 뒤에 있는 사이트와 로그인 창은 그대로 둔다.
+    if (state.panelOpen && action === 'back') {
+      state.panelOpen = false
       publish()
       return
     }
@@ -304,29 +341,29 @@ export function createWindow(options: WindowOptions = {}): WindowController {
           state.quitPrompt = 'blocked'
           break
         }
-        closeAllPopups()
+        popups.closeAll()
         app.quit()
         return
       case 'cancelQuit':
         state.quitPrompt = null
         break
       case 'back':
-        state.panelOpen = false
-        if (closeTopPopup()) break
+        if (popups.closeTop()) break
         state.error = null
         goBackOrHome(web)
         break
       case 'closePopup':
-        closeTopPopup()
+        popups.closeTop()
         break
       case 'home':
         state.panelOpen = false
         state.error = null
-        closeAllPopups()
+        popups.closeAll()
         load(HOME_URL)
         break
       case 'reload':
       case 'retry':
+        state.panelOpen = false
         if (state.error && retryUrl) {
           state.error = null
           load(retryUrl)
@@ -339,7 +376,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         mainWindow.webContents.focus()
         break
       case 'openKeyboard':
-        requestKeyboard({ force: true })
+        keyboard.request({ force: true })
+        // 툴바 버튼을 누르면 입력칸이 포커스를 잃는다. 글자가 입력칸으로 가도록 사이트로 돌려준다.
+        if (siteVisible()) (popups.top() ?? web).focus()
         break
       case 'setAutoKeyboard':
         if (typeof value === 'boolean') {
@@ -411,6 +450,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     }
   }
   web.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Enter') keyboard.dismiss()
     if (!pendingInstall) onInput(event, input)
   })
   mainWindow.webContents.on('before-input-event', onInput)
@@ -437,25 +477,14 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   })
   web.on('did-navigate-in-page', publish)
 
-  const trackPopup = (popup: BrowserWindow): void => {
-    popups.push(popup)
-    popup.webContents.ipc.on('launcher:text-focus', onTextFocus)
-    popup.webContents.on('before-input-event', (event, input) => {
-      if (input.type === 'keyDown' && (input.key === 'Escape' || shortcutFor(input) === 'back')) {
-        event.preventDefault()
-        popup.close()
-      }
-    })
-    popup.webContents.on('did-create-window', trackPopup)
-    popup.on('closed', () => {
-      const index = popups.indexOf(popup)
-      if (index !== -1) popups.splice(index, 1)
-      publish()
-    })
-    publish()
-  }
   web.ipc.on('launcher:text-focus', onTextFocus)
-  web.on('did-create-window', trackPopup)
+  // 사이트 페이지가 window.close()를 불러도 런처가 꺼지지 않게 한다. 브라우저의 일반 탭과 같은 동작이다.
+  web.ipc.on('launcher:close-request', () => console.info('Ignored window.close() from the site'))
+  web.on('content-bounds-updated', (event) => event.preventDefault())
+  // 누르기, 글자 입력, 십자키 이동도 화면을 바꾼다.
+  web.on('input-event', repainter.request)
+  mainWindow.webContents.on('input-event', repainter.request)
+  mainWindow.on('focus', repainter.request)
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
@@ -469,10 +498,12 @@ export function createWindow(options: WindowOptions = {}): WindowController {
       state.resting = true
       state.panelOpen = false
       if (state.quitPrompt === 'confirm') state.quitPrompt = 'blocked'
-      closeAllPopups()
+      popups.closeAll()
       load('about:blank')
-    } else if (state.resting) {
-      wake()
+    } else {
+      // 게임이 끝났으니 '지금은 종료할 수 없어요' 안내도 함께 치운다.
+      if (state.quitPrompt === 'blocked') state.quitPrompt = null
+      if (state.resting) wake()
     }
     publish()
   })
@@ -480,6 +511,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   mainWindow.on('closed', () => {
     finishInstallPicker({ kind: 'cancel' })
     stopWatchingGame()
+    repainter.stop()
+    popups.closeAll()
     if (!web.isDestroyed()) web.close()
   })
 
@@ -487,19 +520,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (details.url.includes('kakaogames.com')) {
       return {
         action: 'allow',
-        overrideBrowserWindowOptions: {
-          frame: false,
-          fullscreenable: false,
-          parent: mainWindow,
-          // 카카오 로그인 페이지는 배경색을 지정하지 않아 창 배경색이 그대로 보인다.
-          // 검정이면 어두운 글씨(계정 이름 등)가 검정 위에 놓여 보이지 않는다.
-          backgroundColor: '#ffffff',
-          webPreferences: {
-            preload: join(__dirname, REMOTE_PRELOAD),
-            // 사이트 화면과 같은 설정. 주소가 바뀌어도 preload(입력칸 포커스 알림)가 유지되도록 명시한다.
-            sandbox: false
-          }
-        }
+        createWindow: popups.open,
+        overrideBrowserWindowOptions: popupWindowOptions
       }
     }
     return { action: 'deny' }
