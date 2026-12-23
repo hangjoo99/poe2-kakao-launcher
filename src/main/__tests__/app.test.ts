@@ -11,11 +11,19 @@ type Handler = (...args: unknown[]) => void
 const mocks = vi.hoisted(() => {
   const makeEmitter = (): {
     on: ReturnType<typeof vi.fn>
+    once: (event: string, handler: Handler) => void
     emit: (event: string, ...args: unknown[]) => void
   } => {
     const on = vi.fn()
     return {
       on,
+      once: (event, handler): void => {
+        let done = false
+        on(event, (...args: unknown[]) => {
+          if (!done) handler(...args)
+          done = true
+        })
+      },
       emit: (event, ...args): void => {
         for (const [name, handler] of on.mock.calls) {
           if (name === event) (handler as Handler)(...args)
@@ -37,6 +45,7 @@ const mocks = vi.hoisted(() => {
   }
   const window = {
     on: windowEvents.on,
+    once: windowEvents.once,
     show: vi.fn(),
     loadFile: vi.fn(() => Promise.resolve()),
     loadURL: vi.fn(() => Promise.resolve()),
@@ -260,6 +269,8 @@ describe('initializeApp', () => {
     await ready
 
     expect(mocks.electronApp.setAppUserModelId).toHaveBeenCalledWith('com.drsasimi.poe2launcher')
+    mocks.windowEvents.emit('ready-to-show')
+    // Proton에서는 두 번 오기도 한다.
     mocks.windowEvents.emit('ready-to-show')
     expect(mocks.window.show).toHaveBeenCalledOnce()
     expect(mocks.updater.checkForUpdates).toHaveBeenCalledOnce()

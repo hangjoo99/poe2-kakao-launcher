@@ -9,6 +9,7 @@ import {
 const updater = vi.hoisted(() => ({
   on: vi.fn<(event: string, handler: (value?: unknown) => void) => void>(),
   checkForUpdates: vi.fn<() => Promise<unknown>>(),
+  checkForUpdatesPromise: null as Promise<unknown> | null,
   netSession: { closeAllConnections: vi.fn(() => Promise.resolve()) }
 }))
 
@@ -90,6 +91,32 @@ describe('update check timeout', () => {
       'server',
       'server'
     ])
+  })
+
+  it('forgets the stuck check so that checking again sends a new request', async () => {
+    // electron-updater처럼, 끝나지 않은 확인이 있으면 새로 요청하지 않는다.
+    const request = vi.fn(() => new Promise<unknown>(() => undefined))
+    updater.checkForUpdates.mockImplementation(() => (updater.checkForUpdatesPromise ??= request()))
+    const handlers = createUpdaterHandlers(log)
+    handlers.registerListeners(vi.fn())
+    handlers.checkNow()
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS)
+    handlers.checkNow()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives a new check the full time even when another call came just before it', async () => {
+    updater.checkForUpdates.mockReturnValue(new Promise(() => undefined))
+    const handlers = createUpdaterHandlers(log)
+    const onStatus = vi.fn()
+    handlers.registerListeners(onStatus)
+    handlers.onReadyToShow()
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1000)
+    handlers.checkNow()
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1)
+    expect(onStatus).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(onStatus).toHaveBeenCalledOnce()
   })
 
   it('leaves a finished check and the download that follows alone', async () => {

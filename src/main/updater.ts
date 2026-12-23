@@ -85,6 +85,7 @@ export function createUpdaterHandlers(
   let report: (patch: UpdateStatus) => void = () => undefined
   let manualCheck = false
   let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
   const { feedUrl } = options
   // 시간이 넘어 직접 끊은 요청은 '연결 끊김' 오류로 돌아온다. 인터넷 문제가 아니라 서버 문제로 알린다.
   const reasonOf = (error: unknown): UpdateFailure =>
@@ -93,13 +94,17 @@ export function createUpdaterHandlers(
   const check = (manual: boolean): void => {
     const updater = getAutoUpdater()
     timedOut = false
-    // 멈춘 요청을 끊지 않으면 '다시 확인'도 같은 요청을 기다리므로, 연결을 닫아 실패로 끝낸다.
-    const timer = setTimeout(() => {
+    clearTimeout(timer)
+    const ownTimer = setTimeout(() => {
       timedOut = true
       log.error('update check timed out')
+      // electron-updater는 진행 중인 확인이 있으면 새로 요청하지 않는다. 연결을 닫아도 이미 보낸 요청은
+      // 끝나지 않을 수 있어서, 기억해 둔 확인까지 지워야 '다시 확인'이 새 요청을 보낸다.
       void updater.netSession.closeAllConnections().catch(() => undefined)
+      Object.assign(updater, { checkForUpdatesPromise: null })
       report({ phase: 'error', reason: 'server', manual })
     }, CHECK_TIMEOUT_MS)
+    timer = ownTimer
     Promise.resolve(updater.checkForUpdates())
       .then((result) => {
         // 설치되지 않은 개발 실행에서는 업데이터가 아무 일도 하지 않는다.
@@ -109,7 +114,7 @@ export function createUpdaterHandlers(
         log.error('update check failed', error)
         report({ phase: 'error', reason: reasonOf(error), manual })
       })
-      .finally(() => clearTimeout(timer))
+      .finally(() => clearTimeout(ownTimer))
   }
 
   return {

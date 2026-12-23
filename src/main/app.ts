@@ -486,7 +486,8 @@ export function createWindow(options: WindowOptions = {}): WindowController {
   mainWindow.webContents.on('input-event', repainter.request)
   mainWindow.on('focus', repainter.request)
 
-  mainWindow.on('ready-to-show', () => {
+  // Proton에서는 이 신호가 두 번 올 수 있다. 두 번째에 창을 다시 앞으로 띄우거나 업데이트를 또 확인하지 않는다.
+  mainWindow.once('ready-to-show', () => {
     mainWindow.show()
     options.updater?.onReadyToShow()
   })
