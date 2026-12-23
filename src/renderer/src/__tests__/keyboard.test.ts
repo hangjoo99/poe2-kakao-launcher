@@ -170,6 +170,7 @@ it('has the same height as the room the launcher makes for it', () => {
   const root = new URL('../../../', import.meta.url)
   const css = readFileSync(new URL('renderer/assets/main.css', root), 'utf-8')
   const app = readFileSync(new URL('main/app.ts', root), 'utf-8')
-  const height = /#onscreen-keyboard \{[^}]*?\bheight: (\d+)px/.exec(css)![1]
-  expect(app).toContain(`export const KEYBOARD_HEIGHT = ${height}\n`)
+  const drawn = /#onscreen-keyboard \{[^}]*?\bheight: (\d+)px/.exec(css)![1]
+  const reserved = /KEYBOARD_HEIGHT = (\d+)/.exec(app)![1]
+  expect(drawn).toBe(reserved)
 })
