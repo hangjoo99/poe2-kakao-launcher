@@ -306,7 +306,7 @@ def inspect_system(home, mountinfo, xdg_data=None):
     ]:
         for child in scan.children(parent, "Proton 도구"):
             if scan.file(child / "proton", "Proton 도구") and scan.file(
-                child / "compatibilitytool.vdf", "Proton 도구"
+                child / "toolmanifest.vdf", "Proton 도구"
             ):
                 tools.add(scan.canonical(child, "Proton 도구"))
 

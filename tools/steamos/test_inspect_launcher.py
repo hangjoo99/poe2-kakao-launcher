@@ -91,8 +91,15 @@ class InspectorTest(unittest.TestCase):
         for folder in (proton, runtime, common / "OtherGame"):
             folder.mkdir(parents=True)
         (proton / "proton").touch()
-        (proton / "compatibilitytool.vdf").touch()
+        (proton / "toolmanifest.vdf").touch()
+        (runtime / "toolmanifest.vdf").touch()
+        names = {"Proton 9.0 (Beta)", "Proton 10.0", "Proton 11.0", proton.name}
+        for name in names - {proton.name}:
+            (common / name).mkdir()
+            (common / name / "proton").touch()
+            (common / name / "toolmanifest.vdf").touch()
         report = self.run_cli()
+        self.assertEqual({Path(tool["path"]).name for tool in report["proton_tools"]}, names)
         self.assertEqual([tool["name"] for tool in report["runtime_tools"]], ["SteamLinuxRuntime_sniper"])
         self.assertEqual(report["prerequisite_notes"], [])
 
@@ -246,7 +253,7 @@ class InspectorTest(unittest.TestCase):
         for proton in protons:
             proton.mkdir(parents=True)
             (proton / "proton").touch()
-            (proton / "compatibilitytool.vdf").touch()
+            (proton / "toolmanifest.vdf").touch()
         report = self.run_cli()
         self.assertEqual(report["steam_roots"], [str(self.steam)])
         self.assertIn(str(sd), report["libraries"])
