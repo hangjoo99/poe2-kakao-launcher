@@ -187,6 +187,31 @@ describe('launcher keyboard touches', () => {
     expect(typed).toEqual(['Backspace', 'a', 's'])
   })
 
+  it('keeps tracking a resting Backspace when the other thumb expires', () => {
+    input.down('Backspace', 1190, 535)
+    input.move('a', 60, 650)
+    input.up()
+    for (let i = 1; i <= 3; i++) {
+      vi.advanceTimersByTime(100)
+      input.up() // 버튼이 풀린 채 움직이면 renderer가 move 전에 호출한다.
+      input.move('Backspace', 1190 + i, 535)
+    }
+    input.down('h', 640, 650)
+    input.move('Backspace', 1194, 535)
+    vi.advanceTimersByTime(600)
+    expect(typed).toEqual(['Backspace', 'a', 'h'])
+  })
+
+  it('keeps the page key held through a pause between symbols', () => {
+    input.down('Page', 90, 765)
+    input.move('!', 110, 590)
+    input.up()
+    vi.advanceTimersByTime(350)
+    input.down(']', 640, 650)
+    input.move('Page', 91, 765)
+    expect(shown.page).toBe('symbols')
+  })
+
   it('keeps the symbols while the page key is held for several of them', () => {
     input.down('Page', 90, 765)
     input.move('!', 110, 590)

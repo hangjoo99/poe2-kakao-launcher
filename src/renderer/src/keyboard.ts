@@ -158,10 +158,10 @@ export function createKeyInput(
   }
   const up = (): void => {
     stop()
+    // 다른 손가락의 기록이 만료되어 하나만 남아도 그 손가락을 뗀 것은 아니다.
+    if (pressed && fingers.length === 1) fingers = []
     pressed = false
     forgetLifted()
-    // 하나만 닿아 있었으면 그 손가락을 뗀 것이다.
-    if (fingers.length === 1) fingers = []
     for (const finger of fingers) {
       if (finger.touching) Object.assign(finger, { touching: false, seen: performance.now() })
     }
