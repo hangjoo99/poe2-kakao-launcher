@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import { spawn, type ChildProcess } from 'child_process'
 import * as path from 'path'
 import { parseLaunchUrl } from './launchUrl'
+import { darkenPatchWindow } from './patchWindow'
 import { loadSettings } from './settings'
 
 const POE2_INSTALL_PATH_CONFIG = 'poe2-install-path.json'
@@ -115,6 +116,7 @@ export async function poe2Launch(
     }
 
     launchState = 'launching'
+    await darkenPatchWindow()
     const exe = path.win32.join(gamePath, executeKakao64)
     // 게임 출력은 읽지 않으므로 파이프를 만들지 않는다. 읽지 않는 파이프가 차면 게임이 멈출 수 있다.
     const child =

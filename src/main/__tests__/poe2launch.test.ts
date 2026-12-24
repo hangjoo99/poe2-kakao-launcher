@@ -33,6 +33,8 @@ vi.mock('fs', () => ({
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 
+vi.mock('../patchWindow', () => ({ darkenPatchWindow: vi.fn(async () => undefined) }))
+
 const installPath = 'C:\\Fake Games\\Path of Exile2'
 const executable = 'C:\\Fake Games\\Path of Exile2\\PathOfExile_x64_KG.exe'
 const launchUrl = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7Cfake%20token%7CfakeUser'
