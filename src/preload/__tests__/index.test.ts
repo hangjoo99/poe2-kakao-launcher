@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => {
     readOnly = false
   }
   const listeners = new Map<string, Listener>()
-  const page: { close?: () => void; innerHeight: number } = { innerHeight: 800 }
+  const page = { innerHeight: 800 }
   const document = { activeElement: null as unknown }
   Object.assign(globalThis, {
     HTMLElement,
@@ -39,9 +39,7 @@ const mocks = vi.hoisted(() => {
     send: vi.fn(),
     contextBridge: {
       exposeInMainWorld: vi.fn(),
-      executeInMainWorld: vi.fn(
-        ({ func, args }: { func: (...values: unknown[]) => void; args: unknown[] }) => func(...args)
-      )
+      executeInMainWorld: vi.fn()
     }
   }
 })
@@ -50,7 +48,6 @@ vi.mock('electron', () => ({
   contextBridge: mocks.contextBridge,
   ipcRenderer: { send: mocks.send }
 }))
-vi.mock('@electron-toolkit/preload', () => ({ electronAPI: {} }))
 
 const fire = (name: string, target: unknown, more: Record<string, unknown> = {}): void =>
   mocks.listeners.get(name)!({ isTrusted: true, isComposing: false, target, ...more })
@@ -177,8 +174,9 @@ describe('page script', () => {
     expect(scrollIntoView).toHaveBeenCalledOnce()
   })
 
-  it('turns window.close() into a request to the launcher', () => {
-    mocks.page.close!()
-    expect(sent()).toEqual(['launcher:close-request'])
+  it('exposes nothing to the page', () => {
+    expect(mocks.contextBridge.exposeInMainWorld).not.toHaveBeenCalled()
+    expect(mocks.contextBridge.executeInMainWorld).not.toHaveBeenCalled()
+    expect(Object.keys(mocks.page).sort()).toEqual(['addEventListener', 'innerHeight'])
   })
 })

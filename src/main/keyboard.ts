@@ -1,26 +1,10 @@
 import type { KeyboardInputEvent, WebContents } from 'electron'
+import { isSteamProton } from './repaint'
 
 // 스팀덱 게임 모드에서 글자 입력칸을 누르면 화상 키보드를 띄운다. 런처 키보드(기본)와 Steam 키보드 중에서 고를 수 있다.
 // Steam 키보드는 비 Steam 앱에서 자동으로 열리지 않아서(STEAM + X 필요), 런처가 Steam에 요청한다.
 export const KEYBOARD_URL = 'steam://open/keyboard'
 export const KEYBOARD_CLOSE_URL = 'steam://close/keyboard'
-
-const ALLOWED_DOMAINS = ['kakao.com', 'kakaogames.com']
-
-// 로그인과 인증 페이지(카카오 계정, 카카오게임즈)에서 온 요청만 받는다.
-export function isKeyboardOrigin(url: string): boolean {
-  try {
-    const { protocol, hostname } = new URL(url)
-    if (protocol !== 'https:') return false
-    return ALLOWED_DOMAINS.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`))
-  } catch {
-    return false
-  }
-}
-
-export function isSteamProton(env: Record<string, string | undefined>): boolean {
-  return Boolean(env.STEAM_COMPAT_DATA_PATH)
-}
 
 // Steam Proton에서 실행 중이고 데스크톱 모드(KDE)가 아닐 때만 자동으로 연다.
 // 일반 Windows PC나 데스크톱 모드에서는 물리 키보드를 쓰므로 방해하지 않는다.

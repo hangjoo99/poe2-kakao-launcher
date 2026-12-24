@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  CHECK_TIMEOUT_MS,
-  classifyUpdateError,
-  createUpdaterHandlers,
-  parseTestFeed
-} from '../updater'
+import { CHECK_TIMEOUT_MS, classifyUpdateError, createUpdaterHandlers } from '../updater'
 
 const updater = vi.hoisted(() => ({
   on: vi.fn<(event: string, handler: (...args: unknown[]) => void) => void>(),
@@ -14,24 +9,6 @@ const updater = vi.hoisted(() => ({
 }))
 
 vi.mock('electron-updater', () => ({ default: { autoUpdater: updater } }))
-
-describe('parseTestFeed', () => {
-  it('accepts only loopback addresses with an explicit port', () => {
-    expect(parseTestFeed('http://127.0.0.1:8765')).toBe('http://127.0.0.1:8765')
-    expect(parseTestFeed('http://localhost:8765/')).toBe('http://localhost:8765')
-    expect(parseTestFeed('http://[::1]:9000/feed')).toBe('http://[::1]:9000/feed')
-  })
-
-  it('rejects remote hosts, missing ports, other schemes and junk', () => {
-    expect(parseTestFeed(undefined)).toBeUndefined()
-    expect(parseTestFeed('')).toBeUndefined()
-    expect(parseTestFeed('http://example.com:8765')).toBeUndefined()
-    expect(parseTestFeed('http://127.0.0.1')).toBeUndefined()
-    expect(parseTestFeed('http://127.0.0.1.evil.example:80')).toBeUndefined()
-    expect(parseTestFeed('ftp://127.0.0.1:21')).toBeUndefined()
-    expect(parseTestFeed('not a url')).toBeUndefined()
-  })
-})
 
 describe('classifyUpdateError', () => {
   it('treats connection problems as network errors', () => {

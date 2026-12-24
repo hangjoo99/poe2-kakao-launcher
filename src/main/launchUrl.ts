@@ -1,5 +1,4 @@
 interface ParsedLaunchUrl {
-  unescapedUrl: string
   gameCode: string
   gameStatus: string
   execute: string
@@ -19,5 +18,5 @@ export function parseLaunchUrl(url: string): ParsedLaunchUrl {
   const unescapedUrl = decodeURIComponent(url).replace(LAUNCH_SCHEME, '')
   const [gameCode, gameStatus, execute, token, userCode] = unescapedUrl.split('|')
 
-  return { unescapedUrl, gameCode, gameStatus, execute, token, userCode }
+  return { gameCode, gameStatus, execute, token, userCode }
 }

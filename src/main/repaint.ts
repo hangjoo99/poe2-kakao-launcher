@@ -1,3 +1,7 @@
+export function isSteamProton(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.STEAM_COMPAT_DATA_PATH)
+}
+
 // Proton(게임 모드)에서는 창이 마지막으로 그린 장면이 화면에 나오지 않고 한 장면 전 모습이 남을 때가 있다.
 // 그래서 설정이나 종료를 눌러도 검은 화면이 보이고, 한 번 더 눌러야 내용이 나온다.
 // 화면이 바뀔 만한 일이 있으면, 다 그려졌을 시점에 같은 장면을 몇 번 더 그려 최신 모습이 나오게 한다.

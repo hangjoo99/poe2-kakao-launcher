@@ -1,11 +1,12 @@
 # 인계: POE2 Kakao Launcher 기여 — 현재 상태
 
-- 최종 갱신: 2026-12-24 (Claude, 형주의 Steam Deck). `v0.1.14.5`(런처 키보드, 업데이트 때 로그인 유지)를 형주가 덱에 설치해 쓰고 "아주 좋습니다"라고 답했다. Electron 45와 덱 수정 전체를 fork `main`에 병합했다.
-- 저장소: `hangjoo99/poe2-kakao-launcher` (공개 fork). upstream: `drsasimi/poe2-kakao-launcher` (v0.1.14 이후 변경 없음, 2026-12-23 확인)
-- **지금 할 일: 원작자에게 PR 8개 올리기.** 브랜치(`pr/1-tests-ci` ~ `pr/8-keyboard`)와 설명 초안은 준비됐고, 원작자 레포에는 아직 올리지 않았다. 형주는 이 일을 덱이 아닌 컴퓨터에서 이어서 한다.
-  - **[`upstream-prs/README.md`](upstream-prs/README.md)만 읽으면 된다:** 올리기 전에 형주가 답할 것, 올리는 명령, 올린 뒤에 할 일
-  - 컴퓨터 준비는 §5를 따른다.
-- 그 밖의 새 작업은 `main`에서 새 브랜치를 만들어 시작한다. `fix/deck-b3-feedback`은 병합이 끝났다.
+- 최종 갱신: 2026-12-24 (Claude, 형주의 컴퓨터).
+- **원작자가 PR 8개를 모두 합치고 v0.1.15를 배포했다.** PR 번호와 올린 설명은 [`upstream-prs/README.md`](upstream-prs/README.md)에 있다.
+- 저장소: `hangjoo99/poe2-kakao-launcher` (공개 fork). upstream: `drsasimi/poe2-kakao-launcher`
+- fork `main`의 코드는 원작자 v0.1.15와 같다. 여기에 `docs/`, `tools/steamos/`, `SECURITY.md`만 더 있다.
+- 남은 브랜치는 **`exp/dark-patch-window`** 하나다. 게임 패치 창의 흰 배경을 고치는 시험이고(§1의 D), 덱에서 확인하기 전이다. 원작자에게는 아직 보내지 않는다(형주 결정).
+- 새 작업은 `main`에서 새 브랜치를 만들어 시작한다.
+- 아래 §1~§1-3은 v0.1.15 이전의 기록이다. 여기 나오는 예전 브랜치는 지웠지만 커밋은 모두 `main`의 기록에 남아 있다.
 
 ## 0. 스팀덱에서 이어서 작업하기
 
@@ -88,8 +89,10 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 
 ### D. 패치 창이 흰색 (F6)
 
-- 이 런처가 아니라 게임 자체 패처 창이고, 원작자 원본에서도 같다. 추정: 패치노트 칸은 웹 화면이 아니라 Windows 글상자(RichEdit)이고 Wine이 배경색을 다르게 그린다. 확인하지 않았다.
-- 할 일: Proton Experimental, Proton 11.0, GE-Proton 세 가지만 비교해 `QA_LOG.md`에 적는다. 나아지는 버전이 있으면 README에 안내한다.
+- 런처가 아니라 게임 자체 패치 창이고, 원작자 원본에서도 같았다. 형주가 Proton Experimental과 GE-Proton11-19에서 모두 흰색인 것을 확인했다(2026-12-24).
+- Wine 코드에서 확인한 것: 글상자(RichEdit)의 투명 배경을 지원하지 않고 창 기본 배경색(흰색)으로 칠한다. 패치노트 칸이 이 글상자라는 것은 추정이다.
+- 시험 중인 방법(`exp/dark-patch-window`): 게임을 켜기 직전에 Wine의 임시 설정에서 창 기본 배경색과 글자색을 바꾼다. 게임 파일은 건드리지 않고, 런처와 게임이 모두 꺼지면 사라진다. **덱 확인 전이다.**
+- 덱에서 볼 것: 패치노트 배경, "언어" 칸과 "완료" 글자가 보이는지, 게임이 평소처럼 켜지는지
 
 ### E. 종료창 간격 (F7)
 
@@ -144,10 +147,10 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 
 ## 1-2. 설치 파일 이름과 버전
 
-형식은 `POE2-Launcher.v<원작자 버전>.<테스트 빌드 번호>.exe`이다. 최신 빌드는 **`POE2-Launcher.v0.1.14.5.exe`** 이다.
+형식은 `POE2-Launcher.v<원작자 버전>.<테스트 빌드 번호>.exe`이다. 최신 시험 빌드는 **`POE2-Launcher.v0.1.15.8.exe`** 이다.
 
-- **새 테스트 빌드를 낼 때마다** `electron-builder.test.yml`의 `extraMetadata.version` 마지막 숫자를 올린다. 올리지 않으면 설치 파일이 새로 설치하지 않고 이미 깔린 런처를 연다(`build/installer-launch.nsh`).
-- 원작자용 `electron-builder.yml`은 바꾸지 않는다.
+- 테스트 전용 빌드 설정(`electron-builder.test.yml`)은 v0.1.15에 맞추면서 `main`에서 뺐다. 필요하면 커밋 `0521d06`에서 꺼낸다.
+- 지금 시험 빌드는 정식 설정에 파일 이름만 바꿔 만든다: `yarn electron-builder --win --publish never "-c.nsis.artifactName=POE2-Launcher.v0.1.15.8.${ext}"`
 
 **업데이트해도 로그인을 유지하는 방법**
 
@@ -169,41 +172,27 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 
 | 항목 | 상태 |
 |---|---|
-| Electron 45 (`p2/electron-45-deck`, `606ebf2`) | b3. CI 통과, 덱 피드백 받음 |
-| b3 피드백 수정 (`fix/deck-b3-feedback`, 설치 파일은 `6b013cc`) | `v0.1.14.4` 덱 QA PASS(전체 평가) |
-| 런처 키보드와 로그인 저장 (`fix/deck-b3-feedback`, `v0.1.14.5`) | 자동 테스트 213개, 실험실과 CI 통과(`13c1a33`), 덱 QA PASS(전체 평가) |
-| fork `main` | Electron 45. 2026-12-24에 `fix/deck-b3-feedback`을 병합함 |
-| 원작자 PR | 8개로 나눈 브랜치와 초안 준비됨, 아직 올리지 않음. `upstream-prs/README.md`. 형주가 "올려줘"라고 한 뒤에만 올린다 |
-| 보안 수정 | 원작자와 비공개로 따로 진행한다. **이 저장소와 덱 세션에서는 다루지 않는다** |
+| 원작자 PR 8개 | 모두 합쳐짐, v0.1.15로 배포됨 |
+| 덱 확인 | 형주가 v0.1.15와 같은 코드의 `v0.1.14.6`에서 확인 목록을 모두 통과함(버전 번호와 README 한 줄만 다름) |
+| fork `main` | 원작자 v0.1.15 + 문서와 SteamOS 도구 |
+| 패치 창 흰 배경 | `exp/dark-patch-window`, 덱 확인 전 |
 
-2026-12-21에 fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이썬 테스트 통과. **덱 실기기·설치 파일 생성은 미검증**):
-
-| 브랜치 | 내용 |
-|---|---|
-| `feat/deck-game-discovery` (종료 버튼 포함) | 도구모음 종료 버튼, Esc, 게임 후보 목록에서 고르기, 심볼릭 링크 prefix 탐색 |
-| `test/sd-paths` | SD카드(외부 라이브러리) 경로 가상 테스트와 타입 오류 수정 |
-| `fix/deck-install-lifecycle` | 설치 파일 재실행 시 설치된 런처 실행, `--reinstall` (README는 이 브랜치 문구를 채택) |
-| `fix/launch-url-tolerance` | 실행 주소 스킴 대소문자 무시, 뒤에 붙는 필드 무시 |
-| `feat/steamos-prereq-check` | SteamOS 도우미에 Steam Linux Runtime 확인과 사전 점검 안내 |
-| `docs/security-policy`, `docs/handoff-refresh` | `SECURITY.md`, 분석·QA 기록 문서 |
-
-2026-12-24에 fork `main`에 병합함: `fix/deck-b3-feedback`. `p2/electron-45`, `p2/electron-45-deck`, `feat/update-status`, `fix/picker-hint-box`, `fix/force-light-theme`, `fix/popup-deck`이 모두 들어 있다.
-
-롤백: 12월 24일 병합 직전 `main`은 커밋 `c571d08`이다(12월 21일 병합 직전은 `e2ceec1`). 문제가 생기면 그 커밋으로 되돌리는 새 커밋(`git revert -m 1` 병합 커밋 단위)을 만든다. 강제 push는 하지 않는다.
+롤백: v0.1.15에 맞추기 직전의 fork `main`은 커밋 `0521d06`이다.
 
 ## 3. 남은 작업
 
-1. **남은 덱 QA**: `docs/QA.md` 2차 목록. 절전 복귀, 설치 중 취소, 실행 중 업데이트 방지 등
-2. **원작자 PR**: 8개로 나눠 준비했다. `upstream-prs/README.md`의 순서대로 진행한다. 형주가 "올려줘"라고 한 뒤에만 올린다
+1. 패치 창 흰 배경 시험 빌드를 덱에서 확인하고, 원작자에게 보낼지 형주가 정한다.
+2. 실제 릴리스로 자동 업데이트되는 전체 과정을 다음 릴리스 때 확인한다.
+3. SD카드에 설치한 게임 찾기는 실제 기기에서 확인하지 못했다.
 
 ## 3-1. 방향 결정 (2026-12-21, 형주)
 
 - 관련 프로젝트(`RELATED_PROJECTS.md`)를 조사했고, **기존 방식 유지**로 결정했다: 주소를 가로채 토큰을 받고 게임을 직접 실행하며, 사용자가 로그인한다. 로그인·지정 PC 자동화와 AGPL 코드 사용은 하지 않는다.
-- `SECURITY.md` 초안은 fork `main`에 있다. 이번 PR 8개에는 넣지 않았다. 원작자가 GitHub 비공개 제보를 켜 두었으므로 나중에 따로 제안한다.
+- `SECURITY.md` 초안은 fork `main`에 있다. PR 8개에는 넣지 않았다. 필요하면 나중에 따로 제안한다.
 
 ## 4. 원작자 연락 상태
 
-- 2026-12-21 원작자가 [Issue #8](https://github.com/drsasimi/poe2-kakao-launcher/issues/8)에서 기여를 환영한다고 답했다. 형주는 개발과 덱 검증을 마친 뒤 기능별로 PR을 나눠 올리겠다고 답했다. GitHub 비공개 제보도 켜져 있다.
+- 2026-12-21 원작자가 [Issue #8](https://github.com/drsasimi/poe2-kakao-launcher/issues/8)에서 기여를 환영한다고 답했다. 2026-12-24에 PR 8개를 합치고 v0.1.15를 배포했다.
 - 이 공개 저장소에는 보안 세부(위치, 조건, 재현)를 기록하지 않는다.
 
 ## 5. 다른 PC에서 시작하는 법
@@ -212,16 +201,14 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 git clone https://github.com/hangjoo99/poe2-kakao-launcher.git
 cd poe2-kakao-launcher
 git remote add upstream https://github.com/drsasimi/poe2-kakao-launcher.git
-git fetch upstream    # ec7f39c 이후 변경이 있으면 먼저 보고
+git fetch upstream    # v0.1.15(5e7ad44) 이후 변경이 있으면 먼저 보고
 npx yarn@1.22.22 install --frozen-lockfile
 npx yarn@1.22.22 typecheck && npx yarn@1.22.22 test && npx yarn@1.22.22 electron-vite build
 ```
 
 - Node 24, `git`, GitHub CLI(`gh`)가 필요하다. `gh auth login`은 형주가 `hangjoo99` 계정으로 한다. `pr/*`나 `.github/workflows/`를 push하려면 `workflow` 권한도 있어야 한다: `gh auth refresh -h github.com -s workflow`
-- PR을 올리기만 할 때는 설치나 빌드가 필요 없다. 저장소를 받고 `gh`에 로그인하면 된다.
-- `pr/1-tests-ci`는 Electron 31을 쓴다. 이 브랜치와 다른 브랜치를 오갈 때는 `yarn install --frozen-lockfile`을 다시 한다.
 - 원작자에게 갈 커밋에는 개인 이메일 대신 GitHub 비공개용 주소를 쓴다: `git config user.email 320070113+hangjoo99@users.noreply.github.com`
-- 덱에만 있는 것: podman 컨테이너, Proton 실험실(§1-3), 형주가 쓰는 설치 파일(`v0.1.14.4`, `v0.1.14.5`). 컴퓨터에서 PR을 올리는 데는 필요 없다.
+- 덱에만 있는 것: podman 컨테이너, Proton 실험실(§1-3), 형주가 쓰는 설치 파일(`v0.1.14.4`, `v0.1.14.5`).
 
 ## 6. 비공개 자료 (이 저장소에 없음)
 
@@ -255,7 +242,7 @@ npx yarn@1.22.22 typecheck && npx yarn@1.22.22 test && npx yarn@1.22.22 electron
 | F7, 설정창 문구, 설치 파일 이름, SteamOS 도우미 | Codex (Claude 검토) | 끝 |
 | F1·F2·F3·F5·F8, 업데이트 확인 | Claude | 끝. F8은 시안 비교 없이 "메인 창 안에 넣기"로 정했다. gamescope에서는 다른 두 후보로 메뉴를 보여 줄 수 없다 |
 | 전체 검수 | Antigravity | 1차 변경 요청 → 수정 → 2차 PASS → 3차(`6b013cc`까지) PASS. Claude가 만든 코드라 별도 검토 에이전트도 세 차례 돌렸다 |
-| F6 Proton 비교 | 형주 | NOT RUN |
+| F6 Proton 비교 | 형주 | Proton Experimental, GE-Proton11-19 모두 흰색 |
 | F5 런처 키보드, 업데이트 때 로그인 유지 | Claude | 끝. 두 엄지 입력 오류 두 가지는 Codex가 찾아 고침(Claude 검토) |
 | 덱 QA | 형주 | `v0.1.14.4` PASS, `v0.1.14.5` PASS(모두 전체 평가) |
 

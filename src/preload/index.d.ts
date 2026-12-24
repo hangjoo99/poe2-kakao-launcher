@@ -1,5 +1,3 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
-
 export interface InstallPromptRow {
   id: string
   label: string
@@ -43,8 +41,6 @@ export interface LauncherAPI {
 
 declare global {
   interface Window {
-    electron: ElectronAPI
-    api: unknown
     launcher: LauncherAPI
   }
 }

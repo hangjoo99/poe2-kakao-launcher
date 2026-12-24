@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { join } from 'path'
 import {
   initializeApp,
   createWindow,
@@ -64,6 +63,7 @@ const mocks = vi.hoisted(() => {
   const content = {
     on: contentEvents.on,
     once: contentEvents.once,
+    mainFrame: {},
     ipc: { on: vi.fn() },
     setWindowOpenHandler: vi.fn(),
     loadURL: vi.fn(() => Promise.resolve()),
@@ -109,15 +109,11 @@ const mocks = vi.hoisted(() => {
     dialog: { showMessageBox: vi.fn(() => Promise.resolve({ response: 0 })) },
     shell: { openExternal: vi.fn(() => Promise.resolve()) },
     app: {
-      setName: vi.fn(),
-      setPath: vi.fn(),
-      getPath: vi.fn(),
       getVersion: vi.fn(() => '0.1.14'),
       whenReady: vi.fn<() => Promise<void>>(),
       on: vi.fn(),
       quit: vi.fn()
     },
-    ipcMain: { on: vi.fn() },
     Menu: { setApplicationMenu: vi.fn() },
     nativeTheme: { themeSource: 'system' },
     electronApp: { setAppUserModelId: vi.fn() },
@@ -136,7 +132,6 @@ vi.mock('electron', () => ({
   BrowserWindow: mocks.BrowserWindow,
   WebContentsView: mocks.WebContentsView,
   dialog: mocks.dialog,
-  ipcMain: mocks.ipcMain,
   Menu: mocks.Menu,
   shell: mocks.shell,
   nativeTheme: mocks.nativeTheme
@@ -165,6 +160,14 @@ vi.mock('../settings', async (importOriginal) => {
     updateSettings: vi.fn()
   }
 })
+
+const LAUNCH_URL = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
+
+function navigate(url: string, initiator: unknown = mocks.content.mainFrame): Handler {
+  const preventDefault = vi.fn()
+  mocks.contentEvents.emit('will-navigate', { preventDefault, initiator }, url)
+  return preventDefault
+}
 
 function action(name: string, value?: unknown): void {
   mocks.ipcHandlers.get('launcher:action')!({}, name, value)
@@ -263,6 +266,7 @@ beforeEach(() => {
   mocks.window.isDestroyed.mockReturnValue(false)
   mocks.content.isDestroyed.mockReturnValue(false)
   mocks.content.canGoBack.mockReturnValue(false)
+  mocks.content.getURL.mockReturnValue(HOME_URL)
   mocks.BrowserWindow.getFocusedWindow.mockReturnValue(mocks.window)
 })
 
@@ -275,14 +279,11 @@ describe('initializeApp', () => {
       resolveReady = resolve
     })
     mocks.app.whenReady.mockReturnValue(ready)
-    mocks.app.getPath.mockReturnValue('fake-app-data')
   })
 
   it('keeps the production identity and asks before installing a downloaded update', async () => {
-    initializeApp('prod', createUpdaterHandlers(mocks.log))
+    initializeApp(createUpdaterHandlers(mocks.log))
 
-    expect(mocks.app.setName).not.toHaveBeenCalled()
-    expect(mocks.app.setPath).not.toHaveBeenCalled()
     expect(mocks.updater.on.mock.calls.map(([event]) => event)).toEqual([
       'checking-for-update',
       'update-available',
@@ -316,7 +317,7 @@ describe('initializeApp', () => {
   })
 
   it('refuses to restart for an update while a game launch is busy', async () => {
-    initializeApp('prod', createUpdaterHandlers(mocks.log), () => true)
+    initializeApp(createUpdaterHandlers(mocks.log), () => true)
     resolveReady()
     await ready
 
@@ -325,31 +326,6 @@ describe('initializeApp', () => {
 
     expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
     expect(mocks.dialog.showMessageBox).toHaveBeenCalledOnce()
-  })
-
-  it('sets the isolated test identity before readiness and disables all updater activity', async () => {
-    initializeApp('test', createUpdaterHandlers(mocks.log))
-
-    expect(mocks.app.setName).toHaveBeenCalledWith('poe2-kakao-launcher-test')
-    expect(mocks.app.setPath).toHaveBeenCalledWith(
-      'userData',
-      join('fake-app-data', 'poe2-kakao-launcher-test')
-    )
-    expect(mocks.app.setName).toHaveBeenCalledBefore(mocks.app.whenReady)
-    expect(mocks.app.setPath).toHaveBeenCalledBefore(mocks.app.whenReady)
-
-    resolveReady()
-    await ready
-
-    expect(mocks.electronApp.setAppUserModelId).toHaveBeenCalledWith(
-      'com.hangjoo99.poe2launcher.test'
-    )
-    mocks.windowEvents.emit('ready-to-show')
-    expect(mocks.window.show).toHaveBeenCalledOnce()
-    expect(mocks.updater.on).not.toHaveBeenCalled()
-    expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
-    action('installUpdate')
-    expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()
   })
 })
 
@@ -360,7 +336,7 @@ describe('createWindow', () => {
 
   it('places the official site below the local toolbar at 90% zoom and loads /main', () => {
     expect((mocks.WebContentsView.mock.calls[0] as unknown[])[0]).toMatchObject({
-      webPreferences: { zoomFactor: 0.9, sandbox: true }
+      webPreferences: { zoomFactor: 0.9 }
     })
     expect(mocks.view.setBounds).toHaveBeenCalledWith({
       x: 0,
@@ -376,25 +352,54 @@ describe('createWindow', () => {
     expect(mocks.nativeTheme.themeSource).toBe('light')
   })
 
-  it('prevents Kakao starter navigation and forwards the original URL to poe2Launch', () => {
-    const url = 'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
-    const preventDefault = vi.fn()
+  it('cancels a launch navigation and forwards the original URL to poe2Launch', () => {
+    expect(navigate(LAUNCH_URL)).toHaveBeenCalledOnce()
+    expect(poe2Launch).toHaveBeenCalledExactlyOnceWith(
+      mocks.window,
+      LAUNCH_URL,
+      expect.any(Function)
+    )
+  })
 
-    mocks.contentEvents.emit('will-navigate', { preventDefault }, url)
+  it.each([
+    ['another frame', {}],
+    ['an unknown initiator', null]
+  ])('cancels but ignores a launch request from %s', (_, initiator) => {
+    vi.spyOn(console, 'log').mockImplementationOnce(() => undefined)
+    expect(navigate(LAUNCH_URL, initiator)).toHaveBeenCalledOnce()
+    expect(poe2Launch).not.toHaveBeenCalled()
+  })
 
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(poe2Launch).toHaveBeenCalledExactlyOnceWith(mocks.window, url, expect.any(Function))
+  it('cancels but ignores a launch request while the site shows another domain', () => {
+    vi.spyOn(console, 'log').mockImplementationOnce(() => undefined)
+    mocks.content.getURL.mockReturnValue('https://example.invalid/?next=kakaogames.com')
+    expect(navigate(LAUNCH_URL)).toHaveBeenCalledOnce()
+    expect(poe2Launch).not.toHaveBeenCalled()
   })
 
   it.each([
     'https://pathofexile2.kakaogames.com/main',
     'https://example.invalid/path/kakaogamesstarter://fake'
   ])('does not intercept %s', (url) => {
-    const preventDefault = vi.fn()
-    mocks.contentEvents.emit('will-navigate', { preventDefault }, url)
-    expect(preventDefault).not.toHaveBeenCalled()
+    expect(navigate(url)).not.toHaveBeenCalled()
     expect(poe2Launch).not.toHaveBeenCalled()
   })
+
+  it.each(['will-navigate', 'will-redirect'])(
+    'blocks http pages in the site and its popups on %s',
+    (event) => {
+      const login = openPopup()
+      const verify = openPopup('https://identity.example/verify', login.openHandler)
+      for (const emit of [mocks.contentEvents.emit, login.emit, verify.emit]) {
+        const secure = { preventDefault: vi.fn() }
+        emit(event, secure, 'https://accounts.example.invalid/')
+        expect(secure.preventDefault).not.toHaveBeenCalled()
+        const plain = { preventDefault: vi.fn() }
+        emit(event, plain, 'http://www.kakaogames.com/')
+        expect(plain.preventDefault).toHaveBeenCalledOnce()
+      }
+    }
+  )
 
   it('goes back when possible and home otherwise', () => {
     action('back')
@@ -557,12 +562,7 @@ describe('createWindow', () => {
     expect(mocks.view.setVisible).toHaveBeenLastCalledWith(true)
   })
 
-  it('ignores window.close() from the site instead of closing the launcher', () => {
-    vi.spyOn(console, 'info').mockImplementationOnce(() => undefined)
-    siteIpc('launcher:close-request')({})
-    expect(mocks.content.close).not.toHaveBeenCalled()
-    expect(mocks.app.quit).not.toHaveBeenCalled()
-
+  it('does not let the site resize the main window', () => {
     const resize = { preventDefault: vi.fn() }
     mocks.contentEvents.emit('content-bounds-updated', resize)
     expect(resize.preventDefault).toHaveBeenCalledOnce()
@@ -582,11 +582,7 @@ describe('createWindow', () => {
       }
     ]
   ): Promise<unknown> {
-    mocks.contentEvents.emit(
-      'will-navigate',
-      { preventDefault: vi.fn(), isMainFrame: true },
-      'kakaogamesstarter://fakeGame%7CfakeStatus%7CfakeExe%7CfakeToken%7CfakeUser'
-    )
+    navigate(LAUNCH_URL)
     return vi.mocked(poe2Launch).mock.calls.at(-1)![2](candidates)
   }
 
@@ -737,16 +733,29 @@ describe('site popups', () => {
     createWindow()
   })
 
-  it('opens inside the main window below the toolbar and keeps the page script', () => {
+  it('gives the text field script to Kakao pages only', () => {
+    const [site] = mocks.WebContentsView.mock.calls[0] as unknown as [{ webPreferences: unknown }]
+    const login = openPopup()
+    const verify = openPopup('https://identity.example/verify', login.openHandler)
+    for (const { webPreferences } of [site, login.viewOptions, verify.viewOptions]) {
+      expect(webPreferences).toMatchObject({
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false
+      })
+    }
+    for (const { webPreferences } of [site, login.viewOptions]) {
+      expect(webPreferences).toMatchObject({ preload: expect.stringContaining('index.cjs') })
+    }
+    expect(verify.viewOptions.webPreferences).not.toHaveProperty('preload')
+  })
+
+  it('opens inside the main window below the toolbar', () => {
     const popup = openPopup()
     expect(mocks.BrowserWindow).toHaveBeenCalledOnce()
     expect(mocks.window.contentView.addChildView).toHaveBeenLastCalledWith(popup.view)
     // webPreferences를 빠뜨리면 preload가 사라져 로그인 창에서 키보드가 자동으로 열리지 않는다.
     expect(popup.viewOptions.webContents).toBe(popup.contents)
-    expect(popup.viewOptions.webPreferences).toMatchObject({
-      preload: expect.stringContaining('index.cjs'),
-      sandbox: true
-    })
     // 검정이면 배경색이 없는 카카오 로그인 페이지의 어두운 글씨가 보이지 않는다.
     expect(popup.view.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
     const area = { x: 0, y: TOOLBAR_HEIGHT, width: 1280, height: 800 - TOOLBAR_HEIGHT }
@@ -760,9 +769,17 @@ describe('site popups', () => {
     expect(popup.view.setBounds).toHaveBeenLastCalledWith({ ...area, width: 1000, height: 552 })
   })
 
-  it('refuses windows from the site to other domains', () => {
+  it.each([
+    'http://member.kakaogames.com/login',
+    'https://example.invalid/?next=kakaogames.com',
+    'https://kakaogames.com.example.invalid/'
+  ])('refuses a window from the site to %s', (url) => {
     const handler = mocks.content.setWindowOpenHandler.mock.calls[0][0] as OpenHandler
-    expect(handler({ url: 'https://example.com/' }).action).toBe('deny')
+    expect(handler({ url }).action).toBe('deny')
+  })
+
+  it('refuses http windows from a popup', () => {
+    expect(openPopup().openHandler({ url: 'http://identity.example/' }).action).toBe('deny')
   })
 
   it('closes only the top popup with Back, Escape or the page itself', () => {
@@ -787,9 +804,7 @@ describe('site popups', () => {
     expect(mocks.content.focus).toHaveBeenCalled()
 
     // 페이지가 부른 window.close()는 메인 창이 아니라 그 팝업만 닫는다.
-    const third = openPopup()
-    third.ipc('launcher:close-request')
-    expect(third.contents.close).toHaveBeenCalledOnce()
+    openPopup().contents.close()
     expect(mocks.content.close).not.toHaveBeenCalled()
     expect(lastState().popupOpen).toBe(false)
   })
@@ -804,20 +819,12 @@ describe('site popups', () => {
     expect(lastState().popupOpen).toBe(false)
   })
 
-  it('keeps a nested popup when its opener closes and gives the page script to Kakao only', () => {
+  it('keeps a nested popup when its opener closes', () => {
     const login = openPopup()
-    expect(login.openHandler({ url: 'https://accounts.kakao.com/x' })).toMatchObject({
+    expect(login.openHandler({ url: 'https://identity.example/verify' })).toMatchObject({
       action: 'allow',
-      outlivesOpener: true,
-      overrideBrowserWindowOptions: {
-        webPreferences: { preload: expect.stringContaining('index.cjs'), sandbox: true }
-      }
+      outlivesOpener: true
     })
-    const other = login.openHandler({ url: 'https://identity.example/verify' })
-    expect(other).toMatchObject({ action: 'allow', outlivesOpener: true })
-    // 값을 지정하지 않은 창은 sandbox가 켜진다. 여는 쪽도 켜져 있어야 본인 확인 결과가 로그인 창으로 돌아온다.
-    expect(other.overrideBrowserWindowOptions).toBeUndefined()
-    expect(login.viewOptions.webPreferences).toMatchObject({ sandbox: true })
 
     const verify = openPopup('https://identity.example/verify', login.openHandler)
     login.contents.close()
@@ -939,14 +946,56 @@ describe('site popups', () => {
     expect(lastState()).toMatchObject({ error: null, popupOpen: false })
   })
 
-  it('says what to do and keeps settings and quitting usable after the site page is gone', () => {
+  // 닫힌 사이트는 다음 차례(setImmediate)에 다시 열린다.
+  const closeSite = async (): Promise<void> => {
+    mocks.contentEvents.emit('destroyed')
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+
+  it('reopens the home page under the popups when the site closes itself', async () => {
     const popup = openPopup()
+    mocks.contentEvents.emit('render-process-gone', {}, { reason: 'crashed' })
+    mocks.content.loadURL.mockClear()
+    mocks.content.setWindowOpenHandler.mockClear()
+
+    await closeSite()
+
+    expect(popup.contents.close).toHaveBeenCalledOnce()
+    expect(mocks.window.contentView.removeChildView).toHaveBeenCalledWith(mocks.view)
+    expect(mocks.window.contentView.addChildView).toHaveBeenLastCalledWith(mocks.view, 0)
+    expect(mocks.WebContentsView.mock.calls.at(-1)).toEqual(mocks.WebContentsView.mock.calls[0])
+    expect(mocks.content.loadURL).toHaveBeenCalledExactlyOnceWith(HOME_URL)
+    expect(mocks.content.setWindowOpenHandler).toHaveBeenCalledOnce()
+    expect(lastState()).toMatchObject({ error: null, popupOpen: false })
+  })
+
+  it('keeps the reopened site empty while the game is running', async () => {
+    const [gameRunning] = vi.mocked(onGameRunningChange).mock.calls.at(-1)!
+    gameRunning(true)
+    mocks.content.loadURL.mockClear()
+
+    await closeSite()
+
+    expect(mocks.content.loadURL).toHaveBeenCalledExactlyOnceWith('about:blank')
+    expect(lastState()).toMatchObject({ resting: true, gameRunning: true })
+  })
+
+  it('does not reopen the site after the main window is closed', async () => {
+    mocks.window.isDestroyed.mockReturnValue(true)
+    const views = mocks.WebContentsView.mock.calls.length
+    await closeSite()
+    expect(mocks.WebContentsView.mock.calls).toHaveLength(views)
+  })
+
+  it('says what to do and keeps settings and quitting usable if the site closes again', async () => {
+    const popup = openPopup()
+    await closeSite()
     mocks.content.isDestroyed.mockReturnValue(true)
     // 사라진 페이지의 이 함수들을 부르면 Electron이 오류를 던진다.
     const { focus, loadURL, reload, canGoBack } = mocks.content
     const unusable = [focus, loadURL, reload, canGoBack]
     unusable.forEach((method) => method.mockClear())
-    mocks.contentEvents.emit('destroyed')
+    await closeSite()
     expect(popup.contents.close).toHaveBeenCalledOnce()
     for (const press of ['back', 'home', 'reload', 'retry', 'openKeyboard']) {
       action(press)
@@ -1741,8 +1790,7 @@ describe('update status', () => {
       resolveReady = resolve
     })
     mocks.app.whenReady.mockReturnValue(ready)
-    mocks.app.getPath.mockReturnValue('fake-app-data')
-    initializeApp('prod', createUpdaterHandlers(mocks.log))
+    initializeApp(createUpdaterHandlers(mocks.log))
     resolveReady()
     await ready
   })

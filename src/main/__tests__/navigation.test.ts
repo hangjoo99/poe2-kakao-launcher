@@ -3,6 +3,8 @@ import type { Input, WebContents } from 'electron'
 import {
   HOME_URL,
   goBackOrHome,
+  isKakaoGamesUrl,
+  isKakaoPage,
   isReportableLoadFailure,
   isZoomShortcut,
   shortcutFor
@@ -13,6 +15,50 @@ vi.mock('electron', () => ({ app: { getPath: vi.fn() } }))
 function key(key: string, mods: Partial<Input> = {}): Input {
   return { type: 'keyDown', key, alt: false, control: false, ...mods } as Input
 }
+
+describe('isKakaoGamesUrl', () => {
+  it.each(['https://pathofexile2.kakaogames.com/main', 'https://kakaogames.com/'])(
+    'accepts %s',
+    (url) => {
+      expect(isKakaoGamesUrl(url)).toBe(true)
+    }
+  )
+
+  it.each([
+    'http://member.kakaogames.com/login',
+    'https://kakaogames.com.example.invalid/',
+    'https://example.invalid/?next=kakaogames.com',
+    'https://examplekakaogames.com/',
+    'about:blank',
+    'not a url',
+    ''
+  ])('rejects %s', (url) => {
+    expect(isKakaoGamesUrl(url)).toBe(false)
+  })
+})
+
+describe('isKakaoPage', () => {
+  it.each([
+    'https://accounts.kakao.com/login',
+    'https://pathofexile2.kakaogames.com/main',
+    'https://kakaogames.com/'
+  ])('accepts %s', (url) => {
+    expect(isKakaoPage(url)).toBe(true)
+  })
+
+  it.each([
+    'http://accounts.kakao.com/login',
+    'https://kakao.com.evil.example/',
+    'https://evil.example/?next=kakao.com',
+    'https://notkakao.com/',
+    'about:blank',
+    'steam://open/keyboard',
+    'not a url',
+    ''
+  ])('rejects %s', (url) => {
+    expect(isKakaoPage(url)).toBe(false)
+  })
+})
 
 describe('isZoomShortcut', () => {
   it('catches Ctrl zoom keys so the fixed 90% zoom cannot change', () => {

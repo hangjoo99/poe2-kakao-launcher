@@ -6,7 +6,6 @@ describe('parseLaunchUrl', () => {
     expect(
       parseLaunchUrl('kakaogamesstarter://fakeGame|fakeStatus|fakeExe|fakeToken|fakeUser')
     ).toEqual({
-      unescapedUrl: 'fakeGame|fakeStatus|fakeExe|fakeToken|fakeUser',
       gameCode: 'fakeGame',
       gameStatus: 'fakeStatus',
       execute: 'fakeExe',
@@ -21,7 +20,6 @@ describe('parseLaunchUrl', () => {
         'kakaogamesstarter%3A%2F%2FfakeGame|fakeStatus|fakeExe|fake%2BToken%7CfakeUser|ignored'
       )
     ).toEqual({
-      unescapedUrl: 'fakeGame|fakeStatus|fakeExe|fake+Token|fakeUser|ignored',
       gameCode: 'fakeGame',
       gameStatus: 'fakeStatus',
       execute: 'fakeExe',
@@ -32,7 +30,6 @@ describe('parseLaunchUrl', () => {
 
   it('leaves missing fields undefined and preserves empty fields', () => {
     expect(parseLaunchUrl('kakaogamesstarter://fakeGame||fakeExe')).toEqual({
-      unescapedUrl: 'fakeGame||fakeExe',
       gameCode: 'fakeGame',
       gameStatus: '',
       execute: 'fakeExe',

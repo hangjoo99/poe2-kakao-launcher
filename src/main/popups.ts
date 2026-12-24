@@ -10,6 +10,7 @@ import {
   type WebContents,
   type WindowOpenHandlerResponse
 } from 'electron'
+import { blockHttp } from './navigation'
 
 export interface PopupHooks {
   // 사이트가 놓이는 영역(툴바 아래). 팝업도 같은 자리에 겹쳐 놓는다.
@@ -75,15 +76,13 @@ export function createPopupStack(window: BrowserWindow, hooks: PopupHooks): Popu
       window.contentView.addChildView(view)
       sync()
 
+      blockHttp(contents)
       contents.ipc.on('launcher:text-focus', (event, returned) =>
         hooks.onTextFocus(contents, event, returned)
       )
       contents.ipc.on('launcher:text-done', () => hooks.onTextDone(contents))
       contents.ipc.on('launcher:text-leave', () => hooks.onTextLeave(contents))
       contents.on('did-navigate', () => hooks.onTextLeave(contents))
-      contents.ipc.on('launcher:close-request', () => {
-        if (!contents.isDestroyed()) contents.close()
-      })
       contents.on('before-input-event', hooks.onInput)
       // 다른 회사의 본인 확인 창과 페이지 속 페이지(iframe)에는 preload가 없어 입력이 끝나도 알리지 못한다.
       contents.on('before-input-event', (_event, input) => {

@@ -1,8 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
+import { ipcRenderer } from 'electron'
 
-// Custom APIs for renderer
-const api = {}
+// 사이트와 카카오 로그인 창에서 입력칸을 고르고 떠난 것만 런처에 알린다. 칸의 내용은 읽지 않는다.
+// 원격 페이지에 붙으므로 contextBridge로 API를 노출하지 않는다.
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -27,7 +26,7 @@ function isTextEntry(target: EventTarget | null): boolean {
 
 // 입력칸에 포커스가 가면 런처에 알린다. 사용자가 누른 경우와 페이지가 스스로 포커스를 준 경우 모두 해당한다.
 // 페이지가 만든 가짜 이벤트(isTrusted=false)는 무시한다.
-// 페이지에는 아무 API도 노출하지 않고, 런처는 요청한 페이지의 주소를 다시 확인한다.
+// 런처는 알림을 보낸 페이지의 주소를 다시 확인한다.
 // returned: 툴바를 쓰다가 페이지로 돌아와서, 누르지 않은 예전 칸이 포커스를 되찾았다.
 const reportTextFocus = (returned = false): void =>
   ipcRenderer.send('launcher:text-focus', returned)
@@ -103,31 +102,3 @@ window.addEventListener('resize', () => {
   }
   lastHeight = window.innerHeight
 })
-
-// 사이트와 로그인 창은 메인 창 안에 있다. 사이트가 window.close()를 부르면 화면이 사라져 런처를 쓸 수 없게 된다.
-// 런처에 요청만 보내고 어떤 화면을 닫을지는 런처가 정한다.
-if (process.contextIsolated) {
-  contextBridge.executeInMainWorld({
-    func: (requestClose: () => void) => {
-      window.close = (): void => requestClose()
-    },
-    args: [(): void => ipcRenderer.send('launcher:close-request')]
-  })
-}
-
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
-}

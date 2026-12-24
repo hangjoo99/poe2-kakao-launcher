@@ -5,32 +5,8 @@ import {
   KEYBOARD_URL,
   REOPEN_GAP_MS,
   createSteamKeyboard,
-  isKeyboardOrigin,
   shouldAutoOpenKeyboard
 } from '../keyboard'
-
-describe('isKeyboardOrigin', () => {
-  it.each([
-    'https://accounts.kakao.com/login',
-    'https://pathofexile2.kakaogames.com/main',
-    'https://kakaogames.com/'
-  ])('accepts %s', (url) => {
-    expect(isKeyboardOrigin(url)).toBe(true)
-  })
-
-  it.each([
-    'http://accounts.kakao.com/login',
-    'https://kakao.com.evil.example/',
-    'https://evil.example/?next=kakao.com',
-    'https://notkakao.com/',
-    'about:blank',
-    'steam://open/keyboard',
-    'not a url',
-    ''
-  ])('rejects %s', (url) => {
-    expect(isKeyboardOrigin(url)).toBe(false)
-  })
-})
 
 describe('shouldAutoOpenKeyboard', () => {
   it('opens only under Steam Proton outside the desktop mode', () => {

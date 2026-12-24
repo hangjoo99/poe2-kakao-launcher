@@ -35,24 +35,6 @@ export interface UpdaterHandlers {
   install: () => void
 }
 
-export interface UpdaterOptions {
-  // 시험용 가짜 업데이트 서버(루프백 주소). 지정하면 GitHub 대신 이 서버만 보고, 설치는 하지 않는다.
-  feedUrl?: string
-}
-
-// 가짜 업데이트 서버는 이 PC 안(루프백) 주소만 허용한다. 다른 주소로 업데이트 파일을 받아 오는 경로를 만들지 않기 위해서다.
-export function parseTestFeed(value: string | undefined): string | undefined {
-  if (!value) return undefined
-  try {
-    const { protocol, hostname, port } = new URL(value)
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname)
-    if (!['http:', 'https:'].includes(protocol) || !loopback || !port) return undefined
-    return value.replace(/\/+$/, '')
-  } catch {
-    return undefined
-  }
-}
-
 // 원본 오류 문장은 사용자에게 보이지 않고 로그에만 남긴다. 화면에는 원인 분류만 쓴다.
 export function classifyUpdateError(error: unknown): UpdateFailure {
   const detail = error as { statusCode?: unknown; code?: unknown; message?: unknown } | null
@@ -78,14 +60,10 @@ export function getAutoUpdater(): AppUpdater {
   return autoUpdater
 }
 
-export function createUpdaterHandlers(
-  log: Pick<LogFunctions, 'info' | 'error'>,
-  options: UpdaterOptions = {}
-): UpdaterHandlers {
+export function createUpdaterHandlers(log: Pick<LogFunctions, 'info' | 'error'>): UpdaterHandlers {
   let report: (patch: UpdateStatus) => void = () => undefined
   let manualCheck = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  const { feedUrl } = options
 
   const check = (manual: boolean): void => {
     const updater = getAutoUpdater()
@@ -118,11 +96,6 @@ export function createUpdaterHandlers(
     registerListeners: (onStatus): void => {
       report = onStatus
       const updater = getAutoUpdater()
-      if (feedUrl) {
-        updater.setFeedURL({ provider: 'generic', url: feedUrl })
-        updater.forceDevUpdateConfig = true
-        updater.autoInstallOnAppQuit = false
-      }
 
       updater.on('checking-for-update', () => {
         log.info('Checking-for-update')
@@ -165,10 +138,6 @@ export function createUpdaterHandlers(
       check(true)
     },
     install: (): void => {
-      if (feedUrl) {
-        log.info('Test feed: skipping the installer on purpose')
-        return
-      }
       getAutoUpdater().quitAndInstall()
     }
   }
