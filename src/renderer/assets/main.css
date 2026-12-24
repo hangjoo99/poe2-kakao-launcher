@@ -6,6 +6,7 @@
   --muted: #a59a88;
   --accent: #b8863b;
   --focus: #f2c46d;
+  --warn: #e8907a;
   color-scheme: dark;
 }
 
@@ -55,7 +56,32 @@ button:hover {
   border-color: var(--accent);
 }
 
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+button.icon {
+  width: 40px;
+  padding: 0;
+}
+
+.glyph {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 button:focus-visible,
+#quit-confirm button:focus,
+#quit-blocked button:focus,
 #install-picker button:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -110,6 +136,13 @@ section {
   gap: 10px;
 }
 
+#error .choices,
+#resting .choices,
+#quit-confirm .choices,
+#quit-blocked .choices {
+  margin-top: 20px;
+}
+
 .install-choices {
   display: flex;
   flex-direction: column;
@@ -119,6 +152,7 @@ section {
 }
 
 .install-choices button {
+  display: block;
   min-height: 48px;
   padding: 10px 14px;
   text-align: left;
@@ -135,9 +169,44 @@ section {
   text-align: center;
 }
 
+.notice {
+  max-width: 620px;
+  margin: 14px auto 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bar);
+  text-align: left;
+}
+
+.notice p {
+  margin: 0 0 10px;
+  color: var(--text);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.keys span {
+  margin-right: 6px;
+  color: var(--focus);
+  font-weight: 600;
+}
+
 .hint {
   color: var(--muted);
   margin: 10px 0 0;
+}
+
+.hint + .choices {
+  margin-top: 16px;
 }
 
 table {
@@ -148,4 +217,170 @@ table {
 td {
   padding: 6px 18px 6px 0;
   border-bottom: 1px solid var(--line);
+}
+
+/* 런처 키보드. 높이는 src/main/app.ts의 KEYBOARD_HEIGHT와 같아야 한다. */
+#onscreen-keyboard {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 300px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+  background: var(--bar);
+}
+
+.key-row {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+
+.key-row button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  font-size: 20px;
+}
+
+/* 터치하면 마지막에 누른 자리에 강조가 남는다. 비밀번호의 끝 글자가 보이지 않게 끈다. */
+.key-row button:hover {
+  border-color: var(--line);
+}
+
+.key-row button[data-key='Shift'],
+.key-row button[data-key='Page'],
+.key-row button[data-key='Backspace'],
+.key-row button[data-key='Enter'],
+.key-row button[data-key='Tab'],
+.key-row button[data-action] {
+  font-size: 16px;
+}
+
+.key-row button:active {
+  border-color: var(--focus);
+  background: var(--focus);
+  color: #160f05;
+}
+
+.key-row small {
+  position: absolute;
+  top: 3px;
+  right: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.key-row button:active small {
+  color: inherit;
+}
+
+/* 상단 업데이트 상태 박스 */
+.update {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 440px;
+  min-width: 0;
+  height: 36px;
+  margin-left: 6px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #1d1b22;
+}
+
+.update-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update button {
+  min-height: 28px;
+  min-width: 32px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.update button.icon {
+  width: auto;
+}
+
+.update button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.update[data-tone='active'] {
+  border-color: var(--accent);
+}
+
+.update[data-tone='active'] .update-label {
+  color: var(--text);
+}
+
+.update[data-tone='ready'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.update[data-tone='ready'] .update-label {
+  color: #160f05;
+  font-weight: 700;
+}
+
+.update[data-tone='ready'] button {
+  border-color: #160f05;
+  color: #160f05;
+  font-weight: 700;
+}
+
+.update[data-tone='warn'] {
+  border-color: var(--warn);
+}
+
+.update[data-tone='warn'] .update-label {
+  color: var(--warn);
+}
+
+.update progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 0 0 5px 5px;
+  appearance: none;
+  background: transparent;
+}
+
+.update progress::-webkit-progress-bar {
+  border-radius: 0 0 5px 5px;
+  background: transparent;
+}
+
+.update progress::-webkit-progress-value {
+  border-radius: 0 0 5px 5px;
+  background: var(--focus);
+}
+
+#update-icon-check,
+#update-icon-apply {
+  display: inline-flex;
+}
+
+[hidden] {
+  display: none !important;
 }

@@ -5,10 +5,12 @@ appId: com.hangjoo99.poe2launcher.test
 productName: poe2-kakao-launcher-test
 # NSIS의 업데이트 캐시·앱 데이터 경로는 package.json name에서 정해지므로 이름도 분리한다.
 extraMetadata:
+  # 테스트 빌드마다 마지막 숫자를 올려 주세요. 새 버전이 아니면 기존 런처를 엽니다(build/installer-launch.nsh).
+  version: 0.1.14.5
   name: poe2-kakao-launcher-test
 win:
   executableName: poe2-kakao-launcher-test
 nsis:
   include: build/installer-test.nsh
-  artifactName: ${name}-${version}-setup.${ext}
+  artifactName: POE2-Launcher.v${version}.${ext}
 publish: null

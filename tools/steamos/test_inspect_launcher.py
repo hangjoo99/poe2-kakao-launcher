@@ -91,8 +91,15 @@ class InspectorTest(unittest.TestCase):
         for folder in (proton, runtime, common / "OtherGame"):
             folder.mkdir(parents=True)
         (proton / "proton").touch()
-        (proton / "compatibilitytool.vdf").touch()
+        (proton / "toolmanifest.vdf").touch()
+        (runtime / "toolmanifest.vdf").touch()
+        names = {"Proton 9.0 (Beta)", "Proton 10.0", "Proton 11.0", proton.name}
+        for name in names - {proton.name}:
+            (common / name).mkdir()
+            (common / name / "proton").touch()
+            (common / name / "toolmanifest.vdf").touch()
         report = self.run_cli()
+        self.assertEqual({Path(tool["path"]).name for tool in report["proton_tools"]}, names)
         self.assertEqual([tool["name"] for tool in report["runtime_tools"]], ["SteamLinuxRuntime_sniper"])
         self.assertEqual(report["prerequisite_notes"], [])
 
@@ -149,6 +156,20 @@ class InspectorTest(unittest.TestCase):
         self.assertEqual(test["status"], "installed")
         self.assertEqual(test["target"], f'"{target}"')
 
+    def test_installer_names(self):
+        for name, counts in [
+            ("POE2-Launcher.v0.1.14.4", [0, 1]),
+            ("POE2-Launcher.v0.1.14", [0, 0]),
+            ("poe2-kakao-launcher-test-v0.1.14-setup", [0, 1]),
+            ("poe2-kakao-launcher-setup", [1, 0]),
+        ]:
+            for suffix in ("", " (1)", "(1)"):
+                with self.subTest(name=name, suffix=suffix):
+                    record = self.setup_record()
+                    record["Exe"] = f'"/Downloads/{name}{suffix}.exe"'
+                    self.write_shortcuts([record])
+                    self.assertEqual([c["shortcut_count"] for c in self.run_cli()["cases"]], counts)
+
     def test_setup_registered_without_installed_file(self):
         self.write_shortcuts([self.setup_record()])
         (self.steam / "steamapps/compatdata" / str(self.appid) / "pfx").mkdir(parents=True)
@@ -175,6 +196,25 @@ class InspectorTest(unittest.TestCase):
         self.assertEqual(case["status"], "ambiguous")
         self.assertEqual(case["installed_candidates"], [str(target)])
         self.assertNotIn("target", case)
+
+    def test_multiple_installed_requires_distinct_shortcuts_and_prefixes(self):
+        ids = [1234, 5678]
+        paths = [self.prefix(i, test=True) for i in ids]
+        records = [self.setup_record(i, test=True) for i in ids]
+        self.write_shortcuts(records)
+        report = self.run_cli()
+        self.assertEqual(report["status"], "multiple_installed")
+        case = report["cases"][1]
+        self.assertEqual(case["status"], "multiple_installed")
+        self.assertNotIn("target", case)
+        self.assertNotIn("start_in", case)
+        output = self.run_cli(False)
+        for i, path in zip(ids, paths):
+            self.assertIn(f"바로가기 {i} → {path}", output)
+        for other in (1234, 9999):
+            records[1]["appid"] = other
+            self.write_shortcuts(records)
+            self.assertEqual(self.run_cli()["status"], "ambiguous")
 
     def test_duplicate_shortcuts_require_manual_selection(self):
         self.prefix(self.appid)
@@ -232,7 +272,7 @@ class InspectorTest(unittest.TestCase):
         for proton in protons:
             proton.mkdir(parents=True)
             (proton / "proton").touch()
-            (proton / "compatibilitytool.vdf").touch()
+            (proton / "toolmanifest.vdf").touch()
         report = self.run_cli()
         self.assertEqual(report["steam_roots"], [str(self.steam)])
         self.assertIn(str(sd), report["libraries"])

@@ -1,17 +1,22 @@
 import { resolve } from 'path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 
 export default defineConfig(({ mode }) => ({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    build: { target: 'node24' },
     define: {
       // `electron-vite build --mode test` 로 만든 빌드만 test 채널이 된다.
-      __BUILD_CHANNEL__: JSON.stringify(mode === 'test' ? 'test' : 'prod')
+      // `--mode testfeed` 는 test 채널이면서, 이 PC 안의 가짜 업데이트 서버를 쓸 수 있는 빌드다.
+      // 일반 test 빌드에는 업데이트 코드가 들어가지 않는다(CI가 확인한다).
+      __BUILD_CHANNEL__: JSON.stringify(mode === 'test' || mode === 'testfeed' ? 'test' : 'prod'),
+      __TEST_UPDATE_FEED__: JSON.stringify(mode === 'testfeed')
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
+      target: 'node24',
+      // Electron 45 may run popups in a sandboxed process, which cannot require npm packages.
+      externalizeDeps: { exclude: ['@electron-toolkit/preload'] },
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
@@ -22,5 +27,5 @@ export default defineConfig(({ mode }) => ({
       }
     }
   },
-  renderer: {}
+  renderer: { build: { target: 'chrome156' } }
 }))
