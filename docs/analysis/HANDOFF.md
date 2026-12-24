@@ -1,8 +1,8 @@
 # 인계: POE2 Kakao Launcher 기여 — 현재 상태
 
-- 최종 갱신: 2026-12-23 (Claude, 형주의 Steam Deck). `v0.1.14.4`는 형주의 덱 QA에서 "전체 다 너무 잘 나온다"는 답을 받았다. 남은 F5와 업데이트 때 로그인 유지를 `v0.1.14.5`에 넣었다. **`v0.1.14.5`의 덱 QA는 아직이다.**
+- 최종 갱신: 2026-12-24 (Claude, 형주의 Steam Deck). `v0.1.14.5`(런처 키보드, 업데이트 때 로그인 유지)를 형주가 덱에 설치해 쓰고 "아주 좋습니다"라고 답했다. Electron 45와 덱 수정 전체를 fork `main`에 병합했다.
 - 저장소: `hangjoo99/poe2-kakao-launcher` (공개 fork). upstream: `drsasimi/poe2-kakao-launcher` (v0.1.14 이후 변경 없음, 2026-12-23 확인)
-- **작업 브랜치: `fix/deck-b3-feedback`** (`p2/electron-45-deck`에서 갈라짐). `main`에 있는 이 문서는 이전판이다.
+- **다음 작업은 `main`에서 새 브랜치를 만들어 시작한다.** `fix/deck-b3-feedback`은 병합이 끝났다.
 
 ## 0. 스팀덱에서 이어서 작업하기
 
@@ -34,7 +34,7 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 ## 1. b3 실기기 피드백과 수정 결과 (2026-12-23)
 
 보고한 빌드: `poe2-kakao-launcher-test-0.1.14-b3-e45-setup.exe` (`606ebf2`). 기기: Steam Deck OLED 512GB, SteamOS 3.9.10 (20261217.1), Proton Experimental, 내장 SSD.
-덱 QA 통과는 `v0.1.14.4`에 대한 형주의 전체 평가("전체 다 너무 잘 나오고")이고 항목별 답은 아니다. 로그인 완료와 게임 시작을 했는지는 따로 확인해야 한다.
+덱 QA 통과는 `v0.1.14.4`에 대한 형주의 전체 평가("전체 다 너무 잘 나오고")이고 항목별 답은 아니다. `v0.1.14.5`의 답("아주 좋습니다")도 전체 평가다. 로그인, 게임 시작과 종료를 확인 목록에 넣어 부탁했지만 항목별 답은 받지 않았다.
 "실험실"은 §1-3의 방법으로 덱 안에서 Proton과 gamescope를 따로 띄워 확인한 것이다. 형주의 게임 모드 확인을 대신하지 않는다.
 
 | # | 증상 | 상태 | 확인한 것 |
@@ -43,7 +43,7 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 | F2 | 설정창 ↔ 종료창을 바로 오가지 못함 | 수정, 덱 QA 통과 | 두 방향 모두 자동 테스트와 실험실 통과 |
 | F3 | **종료**를 눌러도 F1과 같음 | 수정, 덱 QA 통과 | F1과 같은 원인, 같은 수정 |
 | F4 | 입력칸을 누르면 키보드가 바로 열림 | **PASS (b3, v0.1.14.4)**, 회귀 금지 | 이제 런처 키보드가 열리므로 덱에서 다시 확인 |
-| F5 | 키보드가 떠 있으면 다른 버튼이 안 눌림 | 런처 키보드로 해결, 덱 QA 대기 | 아래 C |
+| F5 | 키보드가 떠 있으면 다른 버튼이 안 눌림 | 런처 키보드로 해결, 덱 QA 통과(`v0.1.14.5`) | 아래 C |
 | F6 | 게임 패치 창의 패치노트 칸이 흰색 | 남음, 런처 밖 | 아래 D |
 | F7 | 종료창의 글자와 버튼이 붙어 보임 | 수정, 덱 QA 통과 | 네 화면 모두 20px 간격 |
 | F8 | "게임 시작" 창에 상단 메뉴가 없음 | 수정, 덱 QA 통과 | 실험실: 실제 안내 페이지에서 메뉴가 보이고 닫기와 설정이 됨 |
@@ -96,7 +96,7 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 
 - **원인(실험실에서 재현):** gamescope는 메인 창에 딸린 창이 뜨면 그 창만 화면에 보여 준다. 창 크기나 위치를 바꿔도 메뉴는 보이지 않는다.
 - **수정:** 사이트가 여는 창을 메인 창 안, 툴바 아래 전체 영역에 넣는다(`src/main/popups.ts`). 창 안에서 또 창이 열려도 되고(본인 확인), 맨 위 창만 보인다.
-- 로그인 방식과 `kakaogamesstarter://` 처리는 바꾸지 않았다. **실제 로그인과 게임 시작은 NOT RUN이다.**
+- 로그인 방식과 `kakaogamesstarter://` 처리는 바꾸지 않았다. 실제 로그인과 게임 시작은 형주의 덱 QA 전체 평가에 들어 있고, 자동으로는 확인하지 않는다.
 - 바꿀 때 주의할 것:
   - `createWindow`에서 `webPreferences`를 빠뜨리면 입력칸 알림이 사라져 F4가 깨진다.
   - 사이트, 팝업, 팝업이 여는 창의 `sandbox` 값은 모두 같아야 한다. 다르면 Electron 45가 두 창의 연결(`opener`)을 끊는다. b3에서는 로그인 창이 연 본인 확인 창이 결과를 돌려주지 못하는 상태였고, 지금은 모두 켜서 맞췄다.
@@ -127,8 +127,8 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 |---|---|
 | 로그인·인증번호 입력칸을 눌러도 키보드가 안 뜸 | **해결 확인** (F4) |
 | 설정을 눌러도 화면이 안 나옴 | **해결 확인** (F1) |
-| 키보드가 떠 있을 때 다른 칸 터치가 안 됨 | 런처 키보드로 해결, 덱 QA 대기 (F5) |
-| 업데이트하면 다시 로그인해야 함 | 쓰던 Steam 항목에 덮어 설치하면 유지됨. 덱 QA 대기 (§1-2) |
+| 키보드가 떠 있을 때 다른 칸 터치가 안 됨 | **해결 확인** (F5) |
+| 업데이트하면 다시 로그인해야 함 | **해결 확인**: 쓰던 Steam 항목에 덮어 설치하면 유지됨 (§1-2) |
 | 패치노트가 흰 화면으로 나오고 눌러도 반응 없음 | 남음, 게임 패처 문제로 추정 (F6) |
 | "게임 시작"으로 들어간 로그인 창이 검은 배경이고 상단 메뉴가 사라짐 | **해결 확인** (F8) |
 | 로그인 창에서 저장된 계정 이름과 아이디가 안 보임 | 수정이 들어감(밝은 테마 고정). 로그인 창이 정상으로 보인다고 보고. 계정 이름은 따로 확인 필요 |
@@ -168,12 +168,12 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 |---|---|
 | Electron 45 (`p2/electron-45-deck`, `606ebf2`) | b3. CI 통과, 덱 피드백 받음 |
 | b3 피드백 수정 (`fix/deck-b3-feedback`, 설치 파일은 `6b013cc`) | `v0.1.14.4` 덱 QA PASS(전체 평가) |
-| 런처 키보드와 로그인 저장 (`fix/deck-b3-feedback`, `v0.1.14.5`) | 자동 테스트 213개, 실험실 통과. CI와 설치 파일은 `QA_LOG.md`. 덱 QA NOT RUN |
-| fork `main` | Electron 31. 아래 병합된 기능 포함 |
+| 런처 키보드와 로그인 저장 (`fix/deck-b3-feedback`, `v0.1.14.5`) | 자동 테스트 213개, 실험실과 CI 통과(`13c1a33`), 덱 QA PASS(전체 평가) |
+| fork `main` | Electron 45. 2026-12-24에 `fix/deck-b3-feedback`을 병합함 |
 | 첫 원작자 PR | 아직 없음. 순서는 `PR_PLAN.md`, 형주 승인 후에만 |
 | 보안 수정 | 원작자와 비공개로 따로 진행한다. **이 저장소와 덱 세션에서는 다루지 않는다** |
 
-fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이썬 테스트 통과. **덱 실기기·설치 파일 생성은 미검증**):
+2026-12-21에 fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이썬 테스트 통과. **덱 실기기·설치 파일 생성은 미검증**):
 
 | 브랜치 | 내용 |
 |---|---|
@@ -184,16 +184,14 @@ fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이�
 | `feat/steamos-prereq-check` | SteamOS 도우미에 Steam Linux Runtime 확인과 사전 점검 안내 |
 | `docs/security-policy`, `docs/handoff-refresh` | `SECURITY.md`, 분석·QA 기록 문서 |
 
-**아직 `main`에 없음:** `p2/electron-45`, `p2/electron-45-deck`, `feat/update-status`, `fix/picker-hint-box`, `fix/force-light-theme`, `fix/popup-deck`, `fix/deck-b3-feedback`. 앞의 것은 모두 `fix/deck-b3-feedback`에 들어 있다. 덱에서 로그인과 게임 시작을 확인하기 전에는 `main`에 병합하지 않는다.
+2026-12-24에 fork `main`에 병합함: `fix/deck-b3-feedback`. `p2/electron-45`, `p2/electron-45-deck`, `feat/update-status`, `fix/picker-hint-box`, `fix/force-light-theme`, `fix/popup-deck`이 모두 들어 있다.
 
-롤백: 병합 직전 `main`은 커밋 `e2ceec1`이다. 문제가 생기면 그 커밋으로 되돌리는 새 커밋(`git revert -m 1` 병합 커밋 단위)을 만든다. 강제 push는 하지 않는다.
+롤백: 12월 24일 병합 직전 `main`은 커밋 `c571d08`이다(12월 21일 병합 직전은 `e2ceec1`). 문제가 생기면 그 커밋으로 되돌리는 새 커밋(`git revert -m 1` 병합 커밋 단위)을 만든다. 강제 push는 하지 않는다.
 
 ## 3. 남은 작업
 
-1. **형주의 덱 QA**: 쓰던 Steam 항목의 대상을 `POE2-Launcher.v0.1.14.5.exe`로 바꿔 실행하고 `docs/QA.md` 4차 목록을 확인 → `QA_LOG.md` 기록
-2. **Electron 45를 `main`에 병합**: 덱에서 로그인, 게임 시작, 패처를 확인한 뒤
-3. **남은 덱 QA**: `docs/QA.md` 2차 목록. 절전 복귀, 설치 중 취소, 실행 중 업데이트 방지 등
-4. **원작자 PR**: `PR_PLAN.md` 순서대로 작게 나눠서. 첫 PR은 CI·테스트 기반
+1. **남은 덱 QA**: `docs/QA.md` 2차 목록. 절전 복귀, 설치 중 취소, 실행 중 업데이트 방지 등
+2. **원작자 PR**(형주 승인 후): `PR_PLAN.md` 순서대로 작게 나눠서. 첫 PR은 CI·테스트 기반
 
 ## 3-1. 방향 결정 (2026-12-21, 형주)
 
@@ -249,8 +247,8 @@ npx yarn@1.22.22 typecheck && npx yarn@1.22.22 test && npx yarn@1.22.22 electron
 | F1·F2·F3·F5·F8, 업데이트 확인 | Claude | 끝. F8은 시안 비교 없이 "메인 창 안에 넣기"로 정했다. gamescope에서는 다른 두 후보로 메뉴를 보여 줄 수 없다 |
 | 전체 검수 | Antigravity | 1차 변경 요청 → 수정 → 2차 PASS → 3차(`6b013cc`까지) PASS. Claude가 만든 코드라 별도 검토 에이전트도 세 차례 돌렸다 |
 | F6 Proton 비교 | 형주 | NOT RUN |
-| F5 런처 키보드, 업데이트 때 로그인 유지 | Claude | 구현과 실험실 확인 끝. 덱 QA 대기 |
-| 덱 QA | 형주 | `v0.1.14.4` PASS(전체 평가), `v0.1.14.5` NOT RUN |
+| F5 런처 키보드, 업데이트 때 로그인 유지 | Claude | 끝. 두 엄지 입력 오류 두 가지는 Codex가 찾아 고침(Claude 검토) |
+| 덱 QA | 형주 | `v0.1.14.4` PASS, `v0.1.14.5` PASS(모두 전체 평가) |
 
 ### 7-3. 공동 디자인 순서
 
