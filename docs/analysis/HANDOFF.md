@@ -2,7 +2,10 @@
 
 - 최종 갱신: 2026-12-24 (Claude, 형주의 Steam Deck). `v0.1.14.5`(런처 키보드, 업데이트 때 로그인 유지)를 형주가 덱에 설치해 쓰고 "아주 좋습니다"라고 답했다. Electron 45와 덱 수정 전체를 fork `main`에 병합했다.
 - 저장소: `hangjoo99/poe2-kakao-launcher` (공개 fork). upstream: `drsasimi/poe2-kakao-launcher` (v0.1.14 이후 변경 없음, 2026-12-23 확인)
-- **다음 작업은 `main`에서 새 브랜치를 만들어 시작한다.** `fix/deck-b3-feedback`은 병합이 끝났다.
+- **지금 할 일: 원작자에게 PR 8개 올리기.** 브랜치(`pr/1-tests-ci` ~ `pr/8-keyboard`)와 설명 초안은 준비됐고, 원작자 레포에는 아직 올리지 않았다. 형주는 이 일을 덱이 아닌 컴퓨터에서 이어서 한다.
+  - **[`upstream-prs/README.md`](upstream-prs/README.md)만 읽으면 된다:** 올리기 전에 형주가 답할 것, 올리는 명령, 올린 뒤에 할 일
+  - 컴퓨터 준비는 §5를 따른다.
+- 그 밖의 새 작업은 `main`에서 새 브랜치를 만들어 시작한다. `fix/deck-b3-feedback`은 병합이 끝났다.
 
 ## 0. 스팀덱에서 이어서 작업하기
 
@@ -10,7 +13,7 @@
 
 ```bash
 git clone https://github.com/hangjoo99/poe2-kakao-launcher.git
-cd poe2-kakao-launcher && git switch fix/deck-b3-feedback
+cd poe2-kakao-launcher
 podman run -d --name poe2-dev -v "$PWD:/w" -w /w docker.io/library/node:24-bookworm sleep infinity
 podman exec poe2-dev npx yarn@1.22.22 install --frozen-lockfile
 podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lint:check && npx yarn@1.22.22 test'
@@ -170,7 +173,7 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 | b3 피드백 수정 (`fix/deck-b3-feedback`, 설치 파일은 `6b013cc`) | `v0.1.14.4` 덱 QA PASS(전체 평가) |
 | 런처 키보드와 로그인 저장 (`fix/deck-b3-feedback`, `v0.1.14.5`) | 자동 테스트 213개, 실험실과 CI 통과(`13c1a33`), 덱 QA PASS(전체 평가) |
 | fork `main` | Electron 45. 2026-12-24에 `fix/deck-b3-feedback`을 병합함 |
-| 첫 원작자 PR | 아직 없음. 순서는 `PR_PLAN.md`, 형주 승인 후에만 |
+| 원작자 PR | 8개로 나눈 브랜치와 초안 준비됨, 아직 올리지 않음. `upstream-prs/README.md`. 형주가 "올려줘"라고 한 뒤에만 올린다 |
 | 보안 수정 | 원작자와 비공개로 따로 진행한다. **이 저장소와 덱 세션에서는 다루지 않는다** |
 
 2026-12-21에 fork `main`에 병합함(자동 테스트 71개, 타입 검사, 빌드, 파이썬 테스트 통과. **덱 실기기·설치 파일 생성은 미검증**):
@@ -191,16 +194,16 @@ podman exec poe2-dev bash -c 'npx yarn@1.22.22 typecheck && npx yarn@1.22.22 lin
 ## 3. 남은 작업
 
 1. **남은 덱 QA**: `docs/QA.md` 2차 목록. 절전 복귀, 설치 중 취소, 실행 중 업데이트 방지 등
-2. **원작자 PR**(형주 승인 후): `PR_PLAN.md` 순서대로 작게 나눠서. 첫 PR은 CI·테스트 기반
+2. **원작자 PR**: 8개로 나눠 준비했다. `upstream-prs/README.md`의 순서대로 진행한다. 형주가 "올려줘"라고 한 뒤에만 올린다
 
 ## 3-1. 방향 결정 (2026-12-21, 형주)
 
 - 관련 프로젝트(`RELATED_PROJECTS.md`)를 조사했고, **기존 방식 유지**로 결정했다: 주소를 가로채 토큰을 받고 게임을 직접 실행하며, 사용자가 로그인한다. 로그인·지정 PC 자동화와 AGPL 코드 사용은 하지 않는다.
-- `SECURITY.md` 초안은 fork `main`에 있다. 원작자에게는 PR 0번 후보로, 형주 승인 후 제안한다.
+- `SECURITY.md` 초안은 fork `main`에 있다. 이번 PR 8개에는 넣지 않았다. 원작자가 GitHub 비공개 제보를 켜 두었으므로 나중에 따로 제안한다.
 
 ## 4. 원작자 연락 상태
 
-- 2026-12-21 원작자가 [Issue #8](https://github.com/drsasimi/poe2-kakao-launcher/issues/8)에서 기여를 환영한다고 답했다. 형주는 개발과 덱 검증을 마친 뒤 기능별로 PR을 나눠 올리겠다고 답했다.
+- 2026-12-21 원작자가 [Issue #8](https://github.com/drsasimi/poe2-kakao-launcher/issues/8)에서 기여를 환영한다고 답했다. 형주는 개발과 덱 검증을 마친 뒤 기능별로 PR을 나눠 올리겠다고 답했다. GitHub 비공개 제보도 켜져 있다.
 - 이 공개 저장소에는 보안 세부(위치, 조건, 재현)를 기록하지 않는다.
 
 ## 5. 다른 PC에서 시작하는 법
@@ -213,6 +216,12 @@ git fetch upstream    # ec7f39c 이후 변경이 있으면 먼저 보고
 npx yarn@1.22.22 install --frozen-lockfile
 npx yarn@1.22.22 typecheck && npx yarn@1.22.22 test && npx yarn@1.22.22 electron-vite build
 ```
+
+- Node 24, `git`, GitHub CLI(`gh`)가 필요하다. `gh auth login`은 형주가 `hangjoo99` 계정으로 한다. `pr/*`나 `.github/workflows/`를 push하려면 `workflow` 권한도 있어야 한다: `gh auth refresh -h github.com -s workflow`
+- PR을 올리기만 할 때는 설치나 빌드가 필요 없다. 저장소를 받고 `gh`에 로그인하면 된다.
+- `pr/1-tests-ci`는 Electron 31을 쓴다. 이 브랜치와 다른 브랜치를 오갈 때는 `yarn install --frozen-lockfile`을 다시 한다.
+- 원작자에게 갈 커밋에는 개인 이메일 대신 GitHub 비공개용 주소를 쓴다: `git config user.email 320070113+hangjoo99@users.noreply.github.com`
+- 덱에만 있는 것: podman 컨테이너, Proton 실험실(§1-3), 형주가 쓰는 설치 파일(`v0.1.14.4`, `v0.1.14.5`). 컴퓨터에서 PR을 올리는 데는 필요 없다.
 
 ## 6. 비공개 자료 (이 저장소에 없음)
 
