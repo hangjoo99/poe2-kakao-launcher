@@ -124,8 +124,16 @@ try {
   await until('공식 홈페이지', async () =>
     (await targets()).some(({ url }) => url.startsWith('https://pathofexile2.kakaogames.com/main'))
   )
-  await wait(4000)
-  shot('home')
+  // 창이 뜨는 시각과 그 뒤의 화면을 나눠 남긴다. 창이 떴는데도 검으면 그리기 문제다.
+  const started = Date.now()
+  await until('창 표시', async () =>
+    execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'POE2']).toString().trim()
+  )
+  console.log(`창 표시: ${Date.now() - started}ms`)
+  for (const second of [1, 3, 6]) {
+    await wait(second === 1 ? 1000 : second === 3 ? 2000 : 3000)
+    shot(`home-${second}s`)
+  }
 
   await click('#settings')
   await click('#setup-check-run')

@@ -247,9 +247,18 @@ async function runProtonCheck(
   })
   let output = ''
   const failure = await new Promise<string | null>((resolve) => {
-    const child = spawn(command, args, { ...options, stdio: ['ignore', 'ignore', 'pipe'] })
+    // 멈췄을 때 Proton이 띄운 프로그램까지 함께 끝내도록 묶어서 실행한다. 남아 있으면 다음 실행이 기다리게 된다.
+    const child = spawn(command, args, {
+      ...options,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      detached: true
+    })
     const timer = setTimeout(() => {
-      child.kill()
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        // 이미 끝났다.
+      }
       resolve('응답 없음')
     }, SETUP_CHECK_TIMEOUT_MS)
     const finish = (result: string | null): void => {

@@ -41,7 +41,7 @@ jobs:
       # 가짜 Steam 폴더와 가짜 토큰으로 처음부터 끝까지 돌려 본다. 로그인과 실제 게임은 쓰지 않는다.
       - name: Smoke test with a fake Steam folder
         run: |
-          sudo apt-get install -y -q libfuse2t64 scrot >/dev/null
+          sudo apt-get install -y -q libfuse2t64 scrot xdotool fonts-noto-cjk >/dev/null
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a -s '-screen 0 1280x800x24' node tools/linux/smoke.mjs dist/*.AppImage smoke
       - uses: actions/upload-artifact@v4
