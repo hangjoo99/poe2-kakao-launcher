@@ -17,11 +17,13 @@ import {
 import { createPopupStack } from './popups'
 import { IDLE_REPAINT_MS, createRepainter, isSteamProton } from './repaint'
 import {
+  checkGameSetup,
   onGameRunningChange,
   poe2Launch,
   type ChooseInstall,
   type InstallChoice
 } from './poe2launch'
+import { isNativeLinux } from './steamos'
 import type { InstallPromptRow } from '../preload/index.d'
 import type { UpdaterHandlers, UpdateStatus } from './updater'
 import {
@@ -33,6 +35,8 @@ import {
 } from './settings'
 import {
   HOME_URL,
+  NEWS_URL,
+  PATCH_NOTES_URL,
   ZOOM_FACTOR,
   blockHttp,
   clearBackHistory,
@@ -71,6 +75,9 @@ export interface LauncherState {
   gameRunning: boolean
   quitPrompt: 'confirm' | 'blocked' | null
   installPrompt: InstallPromptRow[] | null
+  // 리눅스판인지. 리눅스판에만 '실행 준비 점검'이 있다.
+  nativeLinux: boolean
+  setupCheck: { running: boolean; report: string } | null
 }
 
 export type ToolbarAction =
@@ -88,6 +95,9 @@ export type ToolbarAction =
   | 'openKeyboard'
   | 'setAutoKeyboard'
   | 'setKeyboardType'
+  | 'news'
+  | 'patchNotes'
+  | 'checkSetup'
 
 const QUIT_ACTIONS: readonly ToolbarAction[] = ['quit', 'confirmQuit', 'cancelQuit']
 
@@ -106,6 +116,9 @@ const TOOLBAR_ACTIONS: readonly ToolbarAction[] = [
   'openKeyboard',
   'setAutoKeyboard',
   'setKeyboardType',
+  'news',
+  'patchNotes',
+  'checkSetup',
   ...QUIT_ACTIONS
 ]
 
@@ -116,13 +129,28 @@ const KEYBOARD_TYPES: readonly KeyboardType[] = ['launcher', 'steam']
 const LEAVING_ACTIONS: readonly ToolbarAction[] = [
   'back',
   'home',
+  'news',
+  'patchNotes',
   'togglePanel',
   'closePopup',
   'quit'
 ]
 
 // 공식 사이트를 옮기거나 다시 여는 조작
-const SITE_ACTIONS: readonly ToolbarAction[] = ['back', 'home', 'reload', 'retry']
+const SITE_ACTIONS: readonly ToolbarAction[] = [
+  'back',
+  'home',
+  'news',
+  'patchNotes',
+  'reload',
+  'retry'
+]
+
+const PAGE_URLS: Partial<Record<ToolbarAction, string>> = {
+  home: HOME_URL,
+  news: NEWS_URL,
+  patchNotes: PATCH_NOTES_URL
+}
 
 const GAMEPAD_ACTIONS: readonly ToolbarAction[] = [
   'back',
@@ -195,7 +223,9 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     resting: false,
     gameRunning: false,
     quitPrompt: null,
-    installPrompt: null
+    installPrompt: null,
+    nativeLinux: isNativeLinux(),
+    setupCheck: null
   }
   let pendingInstall: {
     choices: Map<string, InstallChoice>
@@ -413,7 +443,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     resolve(choice)
   }
 
-  const chooseInstall: ChooseInstall = (candidates) => {
+  const chooseInstall: ChooseInstall = (candidates, { canInstall } = { canInstall: true }) => {
     if (mainWindow.isDestroyed()) return Promise.resolve({ kind: 'cancel' })
     const choices = new Map<string, InstallChoice>()
     const row = (
@@ -438,10 +468,14 @@ export function createWindow(options: WindowOptions = {}): WindowController {
             }
           )
         ),
-        row(
-          { kind: 'setup' },
-          { label: '공식 게임 설치 프로그램 실행', detail: '이 Steam 항목에 설치' }
-        ),
+        ...(canInstall
+          ? [
+              row(
+                { kind: 'setup' },
+                { label: '공식 게임 설치 프로그램 실행', detail: '이 Steam 항목에 설치' }
+              )
+            ]
+          : []),
         row({ kind: 'manual' }, { label: '실행 파일 직접 선택 (고급)' }),
         row({ kind: 'cancel' }, { label: '취소', safe: true })
       ]
@@ -456,13 +490,13 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     if (!web.isDestroyed()) web.loadURL(url).catch(() => undefined)
   }
 
-  const wake = (): void => {
+  const wake = (url = HOME_URL): void => {
     state.resting = false
     state.panelOpen = false
     if (web.isDestroyed()) return
     state.error = null
     web
-      .loadURL(HOME_URL)
+      .loadURL(url)
       .then(() => clearBackHistory(web))
       .catch(() => undefined)
   }
@@ -506,7 +540,7 @@ export function createWindow(options: WindowOptions = {}): WindowController {
     // 게임 중 쉬는 동안에도 사용자가 탐색을 요청하면 공식 사이트를 다시 연다.
     // 사이트 화면이 사라졌으면 옮길 곳이 없으므로 안내만 다시 보여 준다.
     if ((state.resting || web.isDestroyed()) && SITE_ACTIONS.includes(action)) {
-      wake()
+      wake(PAGE_URLS[action])
       publish()
       return
     }
@@ -536,10 +570,20 @@ export function createWindow(options: WindowOptions = {}): WindowController {
         popups.closeTop()
         break
       case 'home':
+      case 'news':
+      case 'patchNotes':
         state.panelOpen = false
         state.error = null
         popups.closeAll()
-        load(HOME_URL)
+        load(PAGE_URLS[action] ?? HOME_URL)
+        break
+      case 'checkSetup':
+        if (!state.nativeLinux || state.setupCheck?.running) break
+        state.setupCheck = { running: true, report: '' }
+        void checkGameSetup().then((report) => {
+          state.setupCheck = { running: false, report }
+          publish()
+        })
         break
       case 'reload':
       case 'retry':

@@ -384,3 +384,8 @@ td {
 [hidden] {
   display: none !important;
 }
+
+#setup-check-report {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

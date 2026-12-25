@@ -2,6 +2,9 @@ import type { Event, Input, WebContents } from 'electron'
 
 // 루트(/)는 게임 시작 버튼이 없는 poe2.kakaogames.com 으로 리다이렉트되므로 /main 으로 직접 진입
 export const HOME_URL = 'https://pathofexile2.kakaogames.com/main'
+// 공식 게시판. 이벤트 안내는 따로 된 게시판이 없고 새소식에 올라온다.
+export const NEWS_URL = 'https://poe2.kakaogames.com/community/announcement'
+export const PATCH_NOTES_URL = 'https://poe2.kakaogames.com/community/patch-notes'
 // 홈페이지는 CSS 너비 1280px 이하에서 게임 시작 버튼이 없는 모바일 레이아웃으로 바뀐다.
 // 스팀덱(1280x800)에서도 PC 레이아웃이 나오도록 90%로 고정한다.
 export const ZOOM_FACTOR = 0.9

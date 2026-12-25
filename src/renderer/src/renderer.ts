@@ -99,6 +99,15 @@ function renderKeyboard(open: boolean): void {
   keyboard.hidden = !open
 }
 
+function renderSetupCheck({ nativeLinux, setupCheck }: LauncherState): void {
+  byId('setup-check').hidden = !nativeLinux
+  byId<HTMLButtonElement>('setup-check-run').disabled = setupCheck?.running === true
+  let text = '설치된 게임과 Proton을 찾고, 게임을 켤 수 있는지 시험해요. 로그인은 필요 없어요.'
+  if (setupCheck?.running) text = '점검하고 있어요. 처음에는 몇 분 걸릴 수 있어요.'
+  else if (setupCheck) text = setupCheck.report
+  byId('setup-check-report').textContent = text
+}
+
 function render(state: LauncherState): void {
   byId('close-popup').hidden = !state.popupOpen
   byId('settings').setAttribute('aria-pressed', String(state.panelOpen))
@@ -116,6 +125,7 @@ function render(state: LauncherState): void {
   keyboardButton.title = state.keyboardOpen ? '키보드 닫기' : '키보드 열기'
   renderKeyboard(state.keyboardOpen)
   renderUpdate(state, picking)
+  renderSetupCheck(state)
   byId('panel').hidden = picking || !state.panelOpen
   byId('resting').hidden = state.panelOpen || prompting || !state.resting
   byId('error').hidden = state.panelOpen || prompting || state.resting || state.error === null

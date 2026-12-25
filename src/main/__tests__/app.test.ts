@@ -7,9 +7,9 @@ import {
   type LauncherState
 } from '../app'
 import { createUpdaterHandlers } from '../updater'
-import { onGameRunningChange, poe2Launch } from '../poe2launch'
+import { checkGameSetup, onGameRunningChange, poe2Launch } from '../poe2launch'
 import { DEFAULT_SETTINGS, loadSettings, updateSettings } from '../settings'
-import { HOME_URL } from '../navigation'
+import { HOME_URL, NEWS_URL, PATCH_NOTES_URL } from '../navigation'
 
 type Handler = (...args: unknown[]) => void
 
@@ -147,7 +147,10 @@ vi.mock('electron-updater', () => ({
   default: { autoUpdater: mocks.updater }
 }))
 
+// 리눅스판에만 있는 점검 버튼까지 어느 PC에서나 같게 시험한다.
+vi.mock('../steamos', () => ({ isNativeLinux: vi.fn(() => false) }))
 vi.mock('../poe2launch', () => ({
+  checkGameSetup: vi.fn(),
   poe2Launch: vi.fn(),
   onGameRunningChange: vi.fn((): (() => void) => () => undefined)
 }))
@@ -400,6 +403,31 @@ describe('createWindow', () => {
       }
     }
   )
+
+  it.each([
+    ['news', NEWS_URL],
+    ['patchNotes', PATCH_NOTES_URL]
+  ])('opens the official board for %s and closes the settings and popups', (name, url) => {
+    openPopup()
+    action('togglePanel')
+    action(name)
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(url)
+    expect(lastState()).toMatchObject({ panelOpen: false, popupOpen: false })
+  })
+
+  it('opens the requested board while resting during a game', () => {
+    vi.mocked(onGameRunningChange).mock.lastCall![0](true)
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith('about:blank')
+    action('patchNotes')
+    expect(mocks.content.loadURL).toHaveBeenLastCalledWith(PATCH_NOTES_URL)
+    expect(lastState().resting).toBe(false)
+  })
+
+  it('ignores the setup check on the Windows build', () => {
+    action('checkSetup')
+    expect(checkGameSetup).not.toHaveBeenCalled()
+    expect(lastState()).toMatchObject({ nativeLinux: false, setupCheck: null })
+  })
 
   it('goes back when possible and home otherwise', () => {
     action('back')

@@ -32,6 +32,11 @@ vi.mock('fs', () => ({
 }))
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
+// 아래 시험은 윈도우판(Proton 안) 동작이다. 어느 PC에서 돌려도 같게 한다.
+vi.mock('../steamos', async (original) => ({
+  ...(await original<typeof import('../steamos')>()),
+  isNativeLinux: () => false
+}))
 
 const installPath = 'C:\\Fake Games\\Path of Exile2'
 const executable = 'C:\\Fake Games\\Path of Exile2\\PathOfExile_x64_KG.exe'

@@ -14,6 +14,8 @@ describe('shouldAutoOpenKeyboard', () => {
       shouldAutoOpenKeyboard({ STEAM_COMPAT_DATA_PATH: '/x', XDG_CURRENT_DESKTOP: 'gamescope' })
     ).toBe(true)
     expect(shouldAutoOpenKeyboard({ STEAM_COMPAT_DATA_PATH: '/x' })).toBe(true)
+    // 리눅스판은 Proton 밖에서 돈다.
+    expect(shouldAutoOpenKeyboard({ XDG_CURRENT_DESKTOP: 'gamescope' })).toBe(true)
   })
 
   it('stays quiet on desktop mode and on a plain Windows PC', () => {

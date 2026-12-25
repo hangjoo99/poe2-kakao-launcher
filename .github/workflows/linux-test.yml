@@ -1,0 +1,58 @@
+name: Linux test build
+
+on:
+  push:
+    branches: [exp/linux-native]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: Typecheck, lint and tests
+        run: |
+          yarn typecheck & a=$!
+          yarn lint:check & b=$!
+          yarn test & c=$!
+          wait $a && wait $b && wait $c
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: Build AppImage (no publish)
+        run: |
+          yarn electron-vite build
+          yarn electron-builder --linux --config electron-builder.linux.yml --publish never
+      # 가짜 Steam 폴더와 가짜 토큰으로 처음부터 끝까지 돌려 본다. 로그인과 실제 게임은 쓰지 않는다.
+      - name: Smoke test with a fake Steam folder
+        run: |
+          sudo apt-get install -y -q libfuse2t64 scrot >/dev/null
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s '-screen 0 1280x800x24' node tools/linux/smoke.mjs dist/*.AppImage smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: smoke
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 14

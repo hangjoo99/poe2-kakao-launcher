@@ -34,6 +34,8 @@
           <path d="M10 20v-5h4v5" />
         </svg>
       </button>
+      <button type="button" data-action="news" title="새소식과 이벤트 안내">소식·이벤트</button>
+      <button type="button" data-action="patchNotes" title="패치노트">패치노트</button>
       <button
         type="button"
         class="icon"
@@ -122,6 +124,13 @@
     </header>
 
     <main id="panel" hidden>
+      <section id="setup-check" hidden>
+        <h2>실행 준비 점검</h2>
+        <div class="choices">
+          <button type="button" data-action="checkSetup" id="setup-check-run">점검하기</button>
+        </div>
+        <p class="hint" id="setup-check-report" role="status" aria-live="polite"></p>
+      </section>
       <section>
         <h2>게임 실행 방식</h2>
         <div class="choices" role="radiogroup" aria-label="게임 실행 방식">

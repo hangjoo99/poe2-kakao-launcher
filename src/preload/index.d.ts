@@ -29,6 +29,8 @@ export interface LauncherState {
   gameRunning: boolean
   quitPrompt: 'confirm' | 'blocked' | null
   installPrompt: InstallPromptRow[] | null
+  nativeLinux: boolean
+  setupCheck: { running: boolean; report: string } | null
 }
 
 export interface LauncherAPI {

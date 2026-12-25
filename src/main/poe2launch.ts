@@ -4,7 +4,18 @@ import { spawn, type ChildProcess } from 'child_process'
 import * as path from 'path'
 import { parseLaunchUrl } from './launchUrl'
 import { loadSettings } from './settings'
+import {
+  SteamSetupError,
+  buildGameCommand,
+  findGameInstalls,
+  findProton,
+  findSteam,
+  isNativeLinux,
+  type GameInstall,
+  type SteamPaths
+} from './steamos'
 
+const KAKAO_EXECUTABLE = 'PathOfExile_x64_KG.exe'
 const POE2_INSTALL_PATH_CONFIG = 'poe2-install-path.json'
 const POE2_DRIVE_LETTERS = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
 const POE2_FAST_SCAN_DRIVE_LETTERS = POE2_DRIVE_LETTERS.filter((drive) => drive !== 'Z')
@@ -45,19 +56,21 @@ function notifyGameRunning(running: boolean): void {
 class LaunchFailure extends Error {}
 
 const GAME_LAUNCH_FAILURE = '게임 실행에 실패했습니다. 설치 경로를 확인하고 다시 시도해주세요.'
+const PROTON_LAUNCH_FAILURE =
+  '게임이 바로 꺼졌습니다. 설정의 "실행 준비 점검"을 눌러 결과를 확인해 주세요.'
 const LAUNCH_REQUEST_FAILURE = '게임을 실행하지 못했습니다. 게임 시작 버튼을 다시 눌러 주세요.'
 
-export interface InstallCandidate {
-  installPath: string
-  steamItem: string
-  displayPath: string
-}
+export type InstallCandidate = GameInstall
 
 export type InstallChoice =
   | { kind: 'candidate'; installPath: string }
   | { kind: 'setup' | 'manual' | 'cancel' }
 
-export type ChooseInstall = (candidates: InstallCandidate[]) => Promise<InstallChoice>
+// canInstall: 공식 설치 프로그램을 실행할 수 있는지. 리눅스판에서는 아직 지원하지 않는다.
+export type ChooseInstall = (
+  candidates: InstallCandidate[],
+  options?: { canInstall: boolean }
+) => Promise<InstallChoice>
 
 export async function poe2Launch(
   win: BrowserWindow,
@@ -71,6 +84,12 @@ export async function poe2Launch(
         type: 'info',
         title: 'Path of Exile 2',
         message: '설치 파일을 이미 내려받고 있습니다. 잠시만 기다려 주세요.'
+      })
+    } else if (setupChecking) {
+      await dialog.showMessageBox(win, {
+        type: 'info',
+        title: 'Path of Exile 2',
+        message: '실행 준비를 점검하고 있습니다. 점검이 끝난 뒤 다시 눌러 주세요.'
       })
     }
     return
@@ -86,7 +105,7 @@ export async function poe2Launch(
     console.log('Token:', token ? 'present' : 'missing')
     console.log('User Code:', userCode ? 'present' : 'missing')
 
-    const executeKakao64 = 'PathOfExile_x64_KG.exe'
+    const executeKakao64 = KAKAO_EXECUTABLE
     let client = loadSettings().preferredClient
     const gamePath = await resolvePoe2InstallPath(win, executeKakao64, chooseInstall)
     if (!gamePath) {
@@ -115,11 +134,16 @@ export async function poe2Launch(
     }
 
     launchState = 'launching'
-    const exe = path.win32.join(gamePath, executeKakao64)
+    const exe = nativePath().join(gamePath, executeKakao64)
+    const args = client === 'kakao' ? ['--kakao', token, userCode] : []
+    if (isNativeLinux()) {
+      await observeGameProcess(win, await spawnThroughProton(gamePath, exe, args), true)
+      return
+    }
     // 게임 출력은 읽지 않으므로 파이프를 만들지 않는다. 읽지 않는 파이프가 차면 게임이 멈출 수 있다.
     const child =
       client === 'kakao'
-        ? spawn(exe, ['--kakao', token, userCode], { cwd: gamePath, stdio: 'ignore' })
+        ? spawn(exe, args, { cwd: gamePath, stdio: 'ignore' })
         : spawn(exe, { cwd: gamePath, stdio: 'ignore' })
     await observeGameProcess(win, child)
   } catch (error) {
@@ -127,12 +151,126 @@ export async function poe2Launch(
     console.error('Launch failed:', getErrorCode(error))
     await reportLaunchFailure(
       win,
-      error instanceof LaunchFailure ? error.message : LAUNCH_REQUEST_FAILURE
+      error instanceof LaunchFailure || error instanceof SteamSetupError
+        ? error.message
+        : LAUNCH_REQUEST_FAILURE
     )
   }
 }
 
-function observeGameProcess(win: BrowserWindow, child: ChildProcess): Promise<void> {
+// 이 시간 안에 오류로 끝나면 게임이 켜지지 않은 것으로 본다.
+const PROTON_FAILURE_MS = 60_000
+// 점검은 Proton 환경을 처음 만드는 시간까지 기다린다.
+const SETUP_CHECK_TIMEOUT_MS = 5 * 60_000
+const CHECK_OUTPUT_LIMIT = 8000
+let setupChecking = false
+
+// 문제를 알아볼 수 있게 남기는 기록. 실행 인자와 토큰은 넣지 않는다.
+async function writeLaunchLog(line: string): Promise<void> {
+  try {
+    const file = path.join(app.getPath('userData'), 'launch-log.txt')
+    await fs.promises.appendFile(file, `${new Date().toISOString()} ${line}\n`)
+  } catch {
+    console.warn('Unable to write the launch log')
+  }
+}
+
+async function protonDataPath(): Promise<string> {
+  const dataPath = path.join(app.getPath('userData'), 'proton')
+  await fs.promises.mkdir(dataPath, { recursive: true })
+  return dataPath
+}
+
+async function spawnThroughProton(
+  installPath: string,
+  program: string,
+  args: string[]
+): Promise<ChildProcess> {
+  const steam = await findSteam(app.getPath('home'))
+  const proton = await findProton(steam, installPath)
+  const {
+    command,
+    args: commandArgs,
+    options
+  } = buildGameCommand({
+    steam,
+    proton,
+    dataPath: await protonDataPath(),
+    installPath,
+    program,
+    args,
+    env: process.env
+  })
+  await writeLaunchLog(`launch: ${proton.name}, ${proton.runtime}, ${installPath}`)
+  return spawn(command, commandArgs, { ...options, stdio: 'ignore' })
+}
+
+// 로그인하지 않고 게임을 켤 준비가 됐는지 본다. 게임 대신 Windows 기본 명령을 Proton으로 한 번 실행한다.
+export async function checkGameSetup(): Promise<string> {
+  if (isLaunchActive()) return '게임을 실행하는 중에는 점검할 수 없어요.'
+  launchState = 'resolving'
+  setupChecking = true
+  const report: string[] = []
+  try {
+    const steam = await findSteam(app.getPath('home'))
+    const installs = await findGameInstalls(steam, KAKAO_EXECUTABLE)
+    const installPath =
+      (await readCachedPoe2InstallPath(KAKAO_EXECUTABLE)) ?? installs[0]?.installPath
+    report.push(installPath ? `게임: 찾음 (${installPath})` : '게임: 찾지 못함')
+    const proton = await findProton(steam, installPath ?? '')
+    report.push(`Proton: ${proton.name}`)
+    const error = await runProtonCheck(steam, proton, installPath ?? app.getPath('home'))
+    report.push(error ? `Proton 실행: 실패 (${error})` : 'Proton 실행: 성공')
+  } catch (error) {
+    report.push(error instanceof SteamSetupError ? error.message : `오류: ${getErrorCode(error)}`)
+  } finally {
+    setupChecking = false
+    launchState = 'idle'
+  }
+  await writeLaunchLog(`check: ${report.join(' / ')}`)
+  return report.join('\n')
+}
+
+async function runProtonCheck(
+  steam: SteamPaths,
+  proton: Awaited<ReturnType<typeof findProton>>,
+  installPath: string
+): Promise<string | null> {
+  const { command, args, options } = buildGameCommand({
+    steam,
+    proton,
+    dataPath: await protonDataPath(),
+    installPath,
+    program: 'C:\\windows\\system32\\cmd.exe',
+    args: ['/c', 'exit 0'],
+    env: process.env
+  })
+  let output = ''
+  const failure = await new Promise<string | null>((resolve) => {
+    const child = spawn(command, args, { ...options, stdio: ['ignore', 'ignore', 'pipe'] })
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve('응답 없음')
+    }, SETUP_CHECK_TIMEOUT_MS)
+    const finish = (result: string | null): void => {
+      clearTimeout(timer)
+      resolve(result)
+    }
+    child.stderr?.on('data', (data) => (output = (output + data).slice(-CHECK_OUTPUT_LIMIT)))
+    child.once('error', (error) => finish(getErrorCode(error)))
+    child.once('exit', (code, signal) => finish(code === 0 ? null : `종료 코드 ${code ?? signal}`))
+  })
+  // 이 실행에는 토큰이 없으므로 원인을 찾을 수 있게 출력을 남긴다.
+  if (failure) await writeLaunchLog(`check output:\n${output}`)
+  return failure
+}
+
+function observeGameProcess(
+  win: BrowserWindow,
+  child: ChildProcess,
+  throughProton = false
+): Promise<void> {
+  const startedAt = performance.now()
   return new Promise((resolve, reject) => {
     let spawned = false
     let finished = false
@@ -153,11 +291,19 @@ function observeGameProcess(win: BrowserWindow, child: ChildProcess): Promise<vo
         reject(new LaunchFailure(GAME_LAUNCH_FAILURE))
       }
     })
-    child.once('exit', () => {
+    child.once('exit', (code) => {
       if (finished) return
       finished = true
       launchState = 'idle'
       if (spawned) notifyGameRunning(false)
+      if (throughProton) {
+        const elapsed = Math.round(performance.now() - startedAt)
+        void writeLaunchLog(`exit: code ${code}, ${Math.round(elapsed / 1000)}s`)
+        // Proton은 게임을 켜지 못해도 일단 실행된다. 바로 오류로 끝난 경우를 알려 준다.
+        if (code !== 0 && elapsed < PROTON_FAILURE_MS) {
+          void reportLaunchFailure(win, `${PROTON_LAUNCH_FAILURE}\n(종료 코드 ${code})`)
+        }
+      }
       resolve()
     })
   })
@@ -191,13 +337,22 @@ async function resolvePoe2InstallPath(
   execute: string,
   chooseInstall: ChooseInstall
 ): Promise<string | null> {
-  const gamePath = await findPoe2InstallPath(execute)
-
-  if (gamePath) {
-    return gamePath
+  let choice: InstallChoice
+  if (isNativeLinux()) {
+    const cached = await readCachedPoe2InstallPath(execute)
+    if (cached) return cached
+    const installs = await findGameInstalls(await findSteam(app.getPath('home')), execute)
+    // 하나뿐이면 고를 것이 없다.
+    choice =
+      installs.length === 1
+        ? { kind: 'candidate', installPath: installs[0].installPath }
+        : await chooseInstall(installs, { canInstall: false })
+  } else {
+    const gamePath = await findPoe2InstallPath(execute)
+    if (gamePath) return gamePath
+    choice = await chooseInstall(await findOtherPrefixInstalls(execute))
   }
 
-  const choice = await chooseInstall(await findOtherPrefixInstalls(execute))
   if (choice.kind === 'candidate') {
     if (!(await isPoe2InstallPath(choice.installPath, execute))) {
       throw new LaunchFailure('선택한 실행 파일을 확인할 수 없습니다.')
@@ -323,9 +478,14 @@ async function findPoe2InstallPathInFirstLevelDirectory(
   return null
 }
 
+// 리눅스판은 게임 위치를 리눅스 경로로 다룬다.
+function nativePath(): path.PlatformPath {
+  return isNativeLinux() ? path.posix : path.win32
+}
+
 async function isPoe2InstallPath(installPath: string, execute: string): Promise<boolean> {
   try {
-    return (await fs.promises.stat(path.win32.join(installPath, execute))).isFile()
+    return (await fs.promises.stat(nativePath().join(installPath, execute))).isFile()
   } catch {
     return false
   }
@@ -379,7 +539,9 @@ async function selectPoe2InstallPath(win: BrowserWindow, execute: string): Promi
     filters: [{ name: 'Path of Exile 2 실행 파일', extensions: ['exe'] }],
     title: 'Path of Exile 2 실행 파일 선택',
     buttonLabel: '선택',
-    defaultPath: path.win32.join('C:\\Kakaogames\\Path of Exile2', execute)
+    defaultPath: isNativeLinux()
+      ? app.getPath('home')
+      : path.win32.join('C:\\Kakaogames\\Path of Exile2', execute)
   })
 
   const selectedPath = (result.filePaths && result.filePaths[0]) || ''
@@ -387,12 +549,12 @@ async function selectPoe2InstallPath(win: BrowserWindow, execute: string): Promi
     return null
   }
 
-  const selectedFileName = path.win32.basename(selectedPath).toLowerCase()
+  const selectedFileName = nativePath().basename(selectedPath).toLowerCase()
   if (selectedFileName !== execute.toLowerCase()) {
     throw new LaunchFailure(`${execute} 파일을 선택해주세요.`)
   }
 
-  const installPath = path.win32.dirname(selectedPath)
+  const installPath = nativePath().dirname(selectedPath)
   if (!(await isPoe2InstallPath(installPath, execute))) {
     throw new LaunchFailure('선택한 실행 파일을 확인할 수 없습니다.')
   }

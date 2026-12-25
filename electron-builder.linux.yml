@@ -1,0 +1,14 @@
+# 리눅스 시험판(스팀덱용 AppImage). 윈도우판과 설정, 로그인 폴더를 나눈다.
+extends: electron-builder.yml
+appId: io.github.hangjoo99.poe2launcher.linuxtest
+productName: poe2-launcher-linux-test
+extraMetadata:
+  name: poe2-launcher-linux-test
+linux:
+  target:
+    - AppImage
+  executableName: poe2-launcher-linux-test
+  icon: build/icon.png
+  category: Game
+appImage:
+  artifactName: POE2-Launcher-Linux.v0.1.15.9.${ext}

@@ -6,11 +6,13 @@ import { isSteamProton } from './repaint'
 export const KEYBOARD_URL = 'steam://open/keyboard'
 export const KEYBOARD_CLOSE_URL = 'steam://close/keyboard'
 
-// Steam Proton에서 실행 중이고 데스크톱 모드(KDE)가 아닐 때만 자동으로 연다.
+// 게임 모드(gamescope)이거나, Steam Proton에서 실행 중이고 데스크톱 모드(KDE)가 아닐 때만 자동으로 연다.
 // 일반 Windows PC나 데스크톱 모드에서는 물리 키보드를 쓰므로 방해하지 않는다.
 export function shouldAutoOpenKeyboard(env: Record<string, string | undefined>): boolean {
-  if (!isSteamProton(env)) return false
-  return env.XDG_CURRENT_DESKTOP?.toUpperCase() !== 'KDE'
+  const desktop = env.XDG_CURRENT_DESKTOP?.toUpperCase()
+  // 리눅스판은 Proton 안에서 돌지 않으므로 게임 모드인지만 본다.
+  if (desktop === 'GAMESCOPE') return true
+  return isSteamProton(env) && desktop !== 'KDE'
 }
 
 export interface KeyboardControl {
