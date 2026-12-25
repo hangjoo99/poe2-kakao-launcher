@@ -167,6 +167,13 @@ describe('findProton', () => {
     expect((await findProton(steam, install)).name).toBe('Proton - Experimental')
   })
 
+  it('compares GE-Proton versions as numbers', async () => {
+    addRuntime()
+    addProton(root, 'GE-Proton9-20', '4183110', 'compatibilitytools.d')
+    addProton(root, 'GE-Proton11-19', '4183110', 'compatibilitytools.d')
+    expect((await findProton(steam, install)).name).toBe('GE-Proton11-19')
+  })
+
   it('tells a missing Proton from a missing runtime', async () => {
     await expect(findProton(steam, install)).rejects.toThrow('Proton을 찾지 못했습니다')
     addProton(root, 'Proton - Experimental')
@@ -206,6 +213,22 @@ describe('buildGameCommand', () => {
     })
     // 토큰은 실행 인자로만 넘긴다.
     expect(JSON.stringify(options.env)).not.toContain('fake token')
+  })
+})
+
+describe('buildGameCommand with a linked game folder', () => {
+  it('lets Proton see both the link and the real folder', () => {
+    const { options } = buildGameCommand({
+      steam,
+      proton: { name: 'Proton 10.0', dir: '/p', runtime },
+      dataPath: '/data',
+      installPath: install,
+      program: 'cmd.exe',
+      args: [],
+      env: {},
+      realInstallPath: `${card}/game`
+    })
+    expect(options.env.STEAM_COMPAT_MOUNTS).toBe(`${install}:${card}/game`)
   })
 })
 

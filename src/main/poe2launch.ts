@@ -199,7 +199,8 @@ async function spawnThroughProton(
     installPath,
     program,
     args,
-    env: process.env
+    env: process.env,
+    realInstallPath: await fs.promises.realpath(installPath)
   })
   await writeLaunchLog(`launch: ${proton.name}, ${proton.runtime}, ${installPath}`)
   return spawn(command, commandArgs, { ...options, stdio: 'ignore' })
@@ -246,6 +247,7 @@ async function runProtonCheck(
     env: process.env
   })
   let output = ''
+  let timedOut = false
   const failure = await new Promise<string | null>((resolve) => {
     // 멈췄을 때 Proton이 띄운 프로그램까지 함께 끝내도록 묶어서 실행한다. 남아 있으면 다음 실행이 기다리게 된다.
     const child = spawn(command, args, {
@@ -253,13 +255,14 @@ async function runProtonCheck(
       stdio: ['ignore', 'ignore', 'pipe'],
       detached: true
     })
+    // 정말 끝난 것을 확인한 뒤에(exit) 결과를 알린다. 그 전에 게임을 켜면 같은 Proton 폴더를 함께 쓰게 된다.
     const timer = setTimeout(() => {
+      timedOut = true
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL')
       } catch {
         // 이미 끝났다.
       }
-      resolve('응답 없음')
     }, SETUP_CHECK_TIMEOUT_MS)
     const finish = (result: string | null): void => {
       clearTimeout(timer)
@@ -267,7 +270,10 @@ async function runProtonCheck(
     }
     child.stderr?.on('data', (data) => (output = (output + data).slice(-CHECK_OUTPUT_LIMIT)))
     child.once('error', (error) => finish(getErrorCode(error)))
-    child.once('exit', (code, signal) => finish(code === 0 ? null : `종료 코드 ${code ?? signal}`))
+    child.once('exit', (code, signal) => {
+      if (timedOut) finish('응답 없음')
+      else finish(code === 0 ? null : `종료 코드 ${code ?? signal}`)
+    })
   })
   // 이 실행에는 토큰이 없으므로 원인을 찾을 수 있게 출력을 남긴다.
   if (failure) await writeLaunchLog(`check output:\n${output}`)
@@ -300,17 +306,17 @@ function observeGameProcess(
         reject(new LaunchFailure(GAME_LAUNCH_FAILURE))
       }
     })
-    child.once('exit', (code) => {
+    child.once('exit', (code, signal) => {
       if (finished) return
       finished = true
       launchState = 'idle'
       if (spawned) notifyGameRunning(false)
       if (throughProton) {
         const elapsed = Math.round(performance.now() - startedAt)
-        void writeLaunchLog(`exit: code ${code}, ${Math.round(elapsed / 1000)}s`)
+        void writeLaunchLog(`exit: code ${code ?? signal}, ${Math.round(elapsed / 1000)}s`)
         // Proton은 게임을 켜지 못해도 일단 실행된다. 바로 오류로 끝난 경우를 알려 준다.
         if (code !== 0 && elapsed < PROTON_FAILURE_MS) {
-          void reportLaunchFailure(win, `${PROTON_LAUNCH_FAILURE}\n(종료 코드 ${code})`)
+          void showLaunchFailure(win, `${PROTON_LAUNCH_FAILURE}\n(종료 코드 ${code ?? signal})`)
         }
       }
       resolve()
@@ -318,15 +324,18 @@ function observeGameProcess(
   })
 }
 
-async function reportLaunchFailure(win: BrowserWindow, message: string): Promise<void> {
+async function showLaunchFailure(win: BrowserWindow, message: string): Promise<void> {
   try {
     if (win.isDestroyed()) return
     await dialog.showMessageBox(win, { type: 'error', title: 'Path of Exile 2', message })
   } catch {
     console.warn('Unable to show launch failure dialog')
-  } finally {
-    launchState = 'failed'
   }
+}
+
+async function reportLaunchFailure(win: BrowserWindow, message: string): Promise<void> {
+  await showLaunchFailure(win, message)
+  launchState = 'failed'
 }
 
 // 실행 인자로 넘길 수 있는 값인지 확인한다. 비어 있거나 제어 문자가 있으면 정상적인 실행 요청이 아니다.

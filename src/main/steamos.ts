@@ -224,7 +224,11 @@ export async function findProton(steam: SteamPaths, installPath: string): Promis
     )
   }
   const lastUsed = await lastUsedProton(installPath)
-  tools.sort((a, b) => protonRank(b.name) - protonRank(a.name) || (a.name < b.name ? 1 : -1))
+  tools.sort((a, b) => {
+    const [rankA, rankB] = [protonRank(a.name), protonRank(b.name)]
+    if (rankA !== rankB) return rankB > rankA ? 1 : -1
+    return b.name.localeCompare(a.name, 'en', { numeric: true })
+  })
   return tools.find(({ name }) => lastUsed.includes(`/${name}/`)) ?? tools[0]
 }
 
@@ -266,6 +270,8 @@ export interface GameCommandInput {
   program: string
   args: string[]
   env: NodeJS.ProcessEnv
+  // 게임 폴더가 다른 곳(SD카드)으로 이어진 바로가기일 때의 실제 위치
+  realInstallPath?: string
 }
 
 export function buildGameCommand(input: GameCommandInput): GameCommand {
@@ -283,7 +289,9 @@ export function buildGameCommand(input: GameCommandInput): GameCommand {
         STEAM_COMPAT_INSTALL_PATH: installPath,
         STEAM_COMPAT_TOOL_PATHS: [proton.dir, posix.dirname(proton.runtime)].join(':'),
         // SD카드처럼 홈 폴더 밖에 있는 게임도 Proton 안에서 보이게 한다.
-        STEAM_COMPAT_MOUNTS: installPath
+        STEAM_COMPAT_MOUNTS: [...new Set([installPath, input.realInstallPath ?? installPath])].join(
+          ':'
+        )
       }
     }
   }
